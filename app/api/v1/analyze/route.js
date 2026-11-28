@@ -1,28 +1,26 @@
-import { checkRateLimit } from '../../../../lib/rate-limit.js';
+import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 import { validateCodePayload, MAX_CODE_CHARS } from '../../../../lib/security.js';
 import { parsePython } from '../../../../lib/ast-parser.js';
 import {
   analyzePythonCompatibility,
   detectPythonDependencies,
+  enrichDependenciesWithRegistry,
   analyzeCodeQuality,
 } from '../../../../lib/compatibility.js';
 
 export async function POST(request) {
-  const rl = checkRateLimit(request, {
+  const rl = await checkDistributedRateLimit(request, {
     keyPrefix: 'analyze:',
     limit: 30,
     windowMs: 60 * 1000,
   });
   if (!rl.allowed) {
-    return Response.json({ ok: false, error: 'Rate limit exceeded (30 requests/min).' }, { status: 429 });
+    return rl.response;
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ ok: false, error: 'Invalid JSON request body.' }, { status: 400 });
-  }
+  const parsed = await readBoundedJson(request, 131072);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const pyVal = validateCodePayload(body?.python_code || '', 'python_code', MAX_CODE_CHARS);
   if (!pyVal.valid) {
@@ -31,7 +29,9 @@ export async function POST(request) {
 
   const javaSrc = typeof body?.java_code === 'string' ? body.java_code.slice(0, MAX_CODE_CHARS) : '';
   const compatibility = analyzePythonCompatibility(body.python_code);
-  const dependencies = detectPythonDependencies(body.python_code);
+  const rawDeps = detectPythonDependencies(body.python_code);
+  const dependencies =
+    body?.skip_registry === true ? rawDeps : await enrichDependenciesWithRegistry(rawDeps);
   const quality = analyzeCodeQuality({ pythonCode: body.python_code, javaCode: javaSrc });
   const astNodes = parsePython(body.python_code);
 
@@ -46,6 +46,6 @@ export async function POST(request) {
         nodes: astNodes.slice(0, 60),
       },
     },
-    { status: 200 }
+    { status: 200, headers: rl.headers }
   );
 }

@@ -230,6 +230,11 @@ export function FilesWorkspaceView({
                 <span className="text-emerald-400 font-semibold">
                   {migrationResult.plan.pythonModules} module(s) converted → {migrationResult.javaVersion}
                 </span>
+                <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[11px]">
+                  {migrationResult.validationStatus?.structurallyValidated
+                    ? 'Structurally Validated Export (Not Compiled Remotely)'
+                    : 'Exported Structure Only (Not Compiled Remotely)'}
+                </span>
                 <span style={{ color: 'var(--text-secondary)' }}>
                   Entrypoints: {migrationResult.plan.entrypoints.length ? migrationResult.plan.entrypoints.join(', ') : 'None detected'}
                 </span>
@@ -242,6 +247,24 @@ export function FilesWorkspaceView({
                 <span>Download Maven ZIP</span>
               </button>
             </div>
+
+            {migrationResult.plan.circularDependencies?.length > 0 && (
+              <div className="p-2.5 rounded border border-rose-500/40 bg-rose-500/10 text-xs font-mono space-y-1">
+                <div className="font-semibold text-rose-300">Circular Import Cycles Detected</div>
+                {migrationResult.plan.circularDependencies.map((c, idx) => (
+                  <div key={idx} className="text-rose-200/90">{c}</div>
+                ))}
+              </div>
+            )}
+
+            {migrationResult.plan.missingDependencies?.length > 0 && (
+              <div className="p-2.5 rounded border border-amber-500/40 bg-amber-500/10 text-xs font-mono space-y-1">
+                <div className="font-semibold text-amber-300">Unresolved / Manual External Dependencies</div>
+                {migrationResult.plan.missingDependencies.map((d, idx) => (
+                  <div key={idx} className="text-amber-200/90">{d.file}: {d.module} ({d.status})</div>
+                ))}
+              </div>
+            )}
 
             {migrationResult.plan.manualInterventionRequired?.length > 0 && (
               <div className="p-2.5 rounded border border-amber-500/40 bg-amber-500/10 text-xs font-mono space-y-1">
@@ -686,6 +709,11 @@ export function AnalysisWorkspaceView({ pythonCode = '', javaCode = '' }) {
                   </span>
                 </div>
                 <p className="opacity-85">{d.compatibilityNote}</p>
+                {d.registryNote && (
+                  <p className="text-[11px] opacity-75 font-mono">
+                    {d.registryNote} · Build verified: {d.compileVerified ? 'Yes' : 'No (requires local mvn compile)'}
+                  </p>
+                )}
                 {d.manualMigration && (
                   <p className="text-amber-400/90 text-[11px] flex items-center gap-1">
                     <AlertTriangle className="w-3 h-3 shrink-0" />

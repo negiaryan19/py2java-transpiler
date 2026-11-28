@@ -1,4 +1,4 @@
-import { checkRateLimit } from '../../../../lib/rate-limit.js';
+import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 import { MAX_CODE_CHARS } from '../../../../lib/security.js';
 
 export function resolveRawGithubUrl(rawUrl) {
@@ -25,21 +25,18 @@ export function resolveRawGithubUrl(rawUrl) {
 }
 
 export async function POST(request) {
-  const rl = checkRateLimit(request, {
+  const rl = await checkDistributedRateLimit(request, {
     keyPrefix: 'import_gh:',
     limit: 15,
     windowMs: 60 * 1000,
   });
   if (!rl.allowed) {
-    return Response.json({ ok: false, error: 'Rate limit exceeded.' }, { status: 429 });
+    return rl.response;
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ ok: false, error: 'Invalid JSON.' }, { status: 400 });
-  }
+  const parsed = await readBoundedJson(request, 32768);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const rawUrl = resolveRawGithubUrl(body?.url);
   if (!rawUrl) {

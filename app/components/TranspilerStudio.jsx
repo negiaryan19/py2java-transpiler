@@ -24,6 +24,7 @@ import {
   Plus,
   Trash2,
   Undo2,
+  Redo2,
   Wrench,
   FileCode2,
   BookOpen,
@@ -83,8 +84,11 @@ export default function TranspilerStudio({
   isRepairing = false,
   onRepairJava = () => {},
   onApplyJavaEdit = () => {},
+  onInsertJavaSelection = () => {},
   canUndoJava = false,
   onUndoJava = () => {},
+  canRedoJava = false,
+  onRedoJava = () => {},
   programStdin = '',
   setProgramStdin = () => {},
   multiTestCases = [],
@@ -380,11 +384,24 @@ export default function TranspilerStudio({
         }),
       });
       const codeData = await actionRes.json();
+      const selCtx = codeData?.selectionContext || {};
+      const notes = [];
+      if (selCtx.hasUnsupported && Array.isArray(selCtx.unsupportedWarnings) && selCtx.unsupportedWarnings.length > 0) {
+        notes.push(`Unsupported constructs: ${selCtx.unsupportedWarnings.join('; ')}`);
+      }
+      if (Array.isArray(selCtx.externalVariables) && selCtx.externalVariables.length > 0) {
+        notes.push(`External references: ${selCtx.externalVariables.join(', ')}`);
+      }
+      if (selCtx.hasEnclosingImports || /^import\s+/m.test(pythonCode)) {
+        notes.push('Requires enclosing file imports/context.');
+      }
       setSelectionJavaResult({
         selectedPython: sel,
         explanation: intelData?.explanation || '',
         javaFragment: codeData?.javaCode || '// Enable GEMINI_API_KEY for full selection conversion.',
-        standaloneNote: /^import\s+/m.test(pythonCode) ? 'Requires enclosing file imports/context.' : 'Self-contained block.',
+        standaloneNote: notes.length > 0 ? notes.join(' · ') : 'Self-contained block.',
+        hasUnsupported: Boolean(selCtx.hasUnsupported),
+        externalVariables: selCtx.externalVariables || [],
       });
     } catch {
       setSelectionJavaResult({
@@ -887,11 +904,19 @@ export default function TranspilerStudio({
             <div className="flex items-center gap-1.5">
               {selectionJavaResult.javaFragment && (
                 <>
+                  {javaCode?.trim() && /\bclass\s+\w+/.test(javaCode) && (
+                    <button
+                      onClick={() => onInsertJavaSelection(selectionJavaResult.javaFragment)}
+                      className="t-btn-primary px-2 py-0.5 text-[11px] cursor-pointer"
+                    >
+                      Insert into Class
+                    </button>
+                  )}
                   <button
                     onClick={() => onApplyJavaEdit(selectionJavaResult.javaFragment)}
-                    className="t-btn-primary px-2 py-0.5 text-[11px] cursor-pointer"
+                    className="t-btn-secondary px-2 py-0.5 text-[11px] cursor-pointer"
                   >
-                    Apply to Java
+                    Replace Java
                   </button>
                   <button
                     onClick={() => copyToClipboard(selectionJavaResult.javaFragment, 'sel-java', 'Selection output copied')}
@@ -1158,6 +1183,11 @@ export default function TranspilerStudio({
               {canUndoJava && (
                 <button onClick={onUndoJava} className="p-1 text-amber-400 hover:opacity-80 cursor-pointer" title="Undo Java edit">
                   <Undo2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {canRedoJava && (
+                <button onClick={onRedoJava} className="p-1 text-sky-400 hover:opacity-80 cursor-pointer" title="Redo Java edit">
+                  <Redo2 className="w-3.5 h-3.5" />
                 </button>
               )}
               <button onClick={() => copyToClipboard(javaCode, 'java', 'Java code copied')} className="p-1 opacity-75 hover:opacity-100 cursor-pointer" title="Copy Java">
@@ -1685,7 +1715,7 @@ export default function TranspilerStudio({
                       </div>
                     )}
                     <div className="p-2 rounded border border-amber-500/25 bg-amber-500/5 opacity-85">
-                      Limitations: Verification checks tested inputs inside isolated Wandbox containers (25s timeout); it never proves equivalence across untested code branches.
+                      Limitations &amp; Privacy: Target {javaTargetVersion} is executed inside public Wandbox CPython 3.13 / OpenJDK 21 containers (25s timeout); triggered conversions/AI diagnostics may send source snippets to Google Gemini. Verification covers tested inputs only.
                     </div>
                   </>
                 )}
@@ -1801,6 +1831,7 @@ export default function TranspilerStudio({
           <span>Java {javaLines.length}L</span>
         </div>
         <div className="flex items-center gap-3">
+          <span className="hidden md:inline opacity-70">External AI/Sandbox runs only on trigger</span>
           <span>UTF-8</span>
           <span>{javaTargetVersion}</span>
           <span className="capitalize">{conversionMode}</span>

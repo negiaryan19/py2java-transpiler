@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server.js';
 import { validateApiKey } from '../../../../lib/auth.js';
-import { checkRateLimit } from '../../../../lib/rate-limit.js';
+import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 import { parsePython, parseJava } from '../../../../lib/ast-parser.js';
 import { alignNodes } from '../../../../lib/ast-aligner.js';
 import { MAX_CODE_CHARS, validateCodePayload } from '../../../../lib/security.js';
@@ -20,28 +20,16 @@ export async function POST(request) {
     return auth.response;
   }
 
-  // 2. Sliding-Window Rate Limiter
-  const rateLimit = checkRateLimit(request, { limit: 60 });
+  // 2. Distributed Sliding-Window Rate Limiter
+  const rateLimit = await checkDistributedRateLimit(request, { limit: 60, keyPrefix: 'api_ast:' });
   if (!rateLimit.allowed) {
     return rateLimit.response;
   }
 
-  // 3. Parse and validate JSON request body
-  let body;
-  try {
-    body = await request.json();
-  } catch (err) {
-    return NextResponse.json(
-      {
-        status: 'error',
-        http_code: 400,
-        error: 'Bad Request',
-        message: 'Malformed or unparseable JSON payload in request body.',
-        timestamp: new Date().toISOString(),
-      },
-      { status: 400 }
-    );
-  }
+  // 3. Parse and validate bounded JSON request body
+  const parsed = await readBoundedJson(request, 131072);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const { python_code, java_code } = body || {};
 

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server.js';
 import { validateApiKey } from '../../../../lib/auth.js';
-import { checkRateLimit } from '../../../../lib/rate-limit.js';
+import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 import { metrics } from '../../../../lib/metrics.js';
 import { explainPythonToJava } from '../../../../lib/explain.js';
 import { MAX_CODE_CHARS, normalizeJavaVersion, validateCodePayload } from '../../../../lib/security.js';
@@ -17,27 +17,16 @@ export async function POST(request) {
     return auth.response;
   }
 
-  // 2. Abuse Prevention: Rate Limiting Guard
-  const rateLimit = checkRateLimit(request, { limit: 60 });
+  // 2. Abuse Prevention: Distributed Rate Limiting Guard
+  const rateLimit = await checkDistributedRateLimit(request, { limit: 60, keyPrefix: 'api_explain:' });
   if (!rateLimit.allowed) {
     return rateLimit.response;
   }
 
-  // 2. Parse request body
-  let body;
-  try {
-    body = await request.json();
-  } catch (err) {
-    return NextResponse.json(
-      {
-        status: 'error',
-        http_code: 400,
-        error: 'Bad Request',
-        message: 'Malformed JSON payload in request body.',
-      },
-      { status: 400 }
-    );
-  }
+  // 3. Parse bounded request body
+  const parsed = await readBoundedJson(request, 131072);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const { python_code, java_version = '17' } = body || {};
   const codeCheck = validateCodePayload(python_code, 'python_code', MAX_CODE_CHARS);

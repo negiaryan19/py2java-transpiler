@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server.js';
 import { validateApiKey } from '../../../../lib/auth.js';
 import { transpilePythonToJava } from '../../../../lib/gemini.js';
 import { dispatchWebhook } from '../../../../lib/webhook.js';
-import { checkRateLimit } from '../../../../lib/rate-limit.js';
+import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 import { astCache } from '../../../../lib/cache.js';
 import { healJavaCode } from '../../../../lib/self-healing.js';
 import { metrics } from '../../../../lib/metrics.js';
@@ -23,31 +23,21 @@ export async function POST(request) {
     return auth.response;
   }
 
-  // 2. Abuse Prevention: Rate Limiting Guard (60 req/min)
-  const rateLimit = checkRateLimit(request, { limit: 60 });
+  // 2. Abuse Prevention: Distributed Rate Limiting Guard (60 req/min)
+  const rateLimit = await checkDistributedRateLimit(request, { limit: 60, keyPrefix: 'api_convert:' });
   if (!rateLimit.allowed) {
     metrics.incTranspile(429);
     metrics.incRateLimitBlock();
     return rateLimit.response;
   }
 
-  // 3. Parse and validate JSON request body
-  let body;
-  try {
-    body = await request.json();
-  } catch (err) {
-    metrics.incTranspile(400);
-    return NextResponse.json(
-      {
-        status: 'error',
-        http_code: 400,
-        error: 'Bad Request',
-        message: 'Malformed or unparseable JSON payload in request body.',
-        timestamp: new Date().toISOString(),
-      },
-      { status: 400 }
-    );
+  // 3. Parse and validate bounded JSON request body
+  const parsed = await readBoundedJson(request, 131072);
+  if (!parsed.ok) {
+    metrics.incTranspile(parsed.status);
+    return parsed.response;
   }
+  const body = parsed.data;
 
   const {
     python_code,
