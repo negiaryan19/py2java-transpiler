@@ -302,9 +302,10 @@ export async function POST(request) {
   }
 
   if (generatedFiles.length > 0) {
-    generatedFiles.unshift({
-      name: 'pom.xml',
-      content: `<?xml version="1.0" encoding="UTF-8"?>
+    generatedFiles.unshift(
+      {
+        name: 'pom.xml',
+        content: `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -319,7 +320,33 @@ export async function POST(request) {
   </properties>
 </project>
 `,
-    });
+      },
+      {
+        name: '.github/workflows/ci.yml',
+        content: `name: J-Forge Maven CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK ${javaVer}
+        uses: actions/setup-java@v4
+        with:
+          java-version: '${javaVer}'
+          distribution: 'temurin'
+          cache: 'maven'
+      - name: Build & Test with Maven
+        run: mvn -B clean test
+`,
+      }
+    );
   }
 
   return Response.json(

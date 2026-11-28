@@ -47,6 +47,7 @@ export function FilesWorkspaceView({
   const [migrating, setMigrating] = useState(false);
   const [migrationError, setMigrationError] = useState('');
   const [migrationResult, setMigrationResult] = useState(null);
+  const [selectedGraphModule, setSelectedGraphModule] = useState(null);
 
   const handleUploadProjectFiles = async (event) => {
     const fileList = Array.from(event.target.files || []).slice(0, 15);
@@ -235,6 +236,11 @@ export function FilesWorkspaceView({
                     ? 'Structurally Validated Export (Not Compiled Remotely)'
                     : 'Exported Structure Only (Not Compiled Remotely)'}
                 </span>
+                {migrationResult.generatedFiles?.some((f) => f.name === '.github/workflows/ci.yml') && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[11px]">
+                    CI Workflow Included (.github/workflows/ci.yml)
+                  </span>
+                )}
                 <span style={{ color: 'var(--text-secondary)' }}>
                   Entrypoints: {migrationResult.plan.entrypoints.length ? migrationResult.plan.entrypoints.join(', ') : 'None detected'}
                 </span>
@@ -276,6 +282,79 @@ export function FilesWorkspaceView({
                 ))}
               </div>
             )}
+
+            {migrationResult.modules?.length > 0 && (() => {
+              const activeMod =
+                migrationResult.modules.find((m) => m.sourcePath === selectedGraphModule) ||
+                migrationResult.modules[0];
+              const circularText = (migrationResult.plan?.circularDependencies || []).join(' ');
+              const activeStem = activeMod.sourcePath.replace(/\.py$/i, '').split('/').pop();
+              const incomingDependents = migrationResult.modules
+                .filter(
+                  (other) =>
+                    other.sourcePath !== activeMod.sourcePath &&
+                    (other.internalImports || []).some(
+                      (imp) => imp === activeStem || imp.endsWith(`.${activeStem}`)
+                    )
+                )
+                .map((other) => other.sourcePath);
+
+              return (
+                <div className="p-3 rounded border border-white/10 bg-black/20 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                    <span className="font-semibold text-slate-200">Interactive Module &amp; Dependency Graph</span>
+                    <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                      Click a module node to inspect imports &amp; external dependencies
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {migrationResult.modules.map((m) => {
+                      const isSelected = activeMod.sourcePath === m.sourcePath;
+                      const inCycle = circularText.includes(m.sourcePath);
+                      const ringClass = inCycle
+                        ? 'border-rose-500/60 bg-rose-500/10 text-rose-200'
+                        : m.compatibilityStatus === 'has_unsupported'
+                        ? 'border-amber-500/60 bg-amber-500/10 text-amber-200'
+                        : m.isEntrypoint
+                        ? 'border-sky-500/60 bg-sky-500/10 text-sky-200'
+                        : 'border-white/15 bg-white/5 text-slate-200';
+                      return (
+                        <button
+                          key={m.sourcePath}
+                          type="button"
+                          onClick={() => setSelectedGraphModule(m.sourcePath)}
+                          className={`px-2.5 py-1.5 rounded border text-[11px] font-mono cursor-pointer transition ${ringClass} ${
+                            isSelected ? 'ring-2 ring-orange-400/70' : 'opacity-85 hover:opacity-100'
+                          }`}
+                        >
+                          {m.sourcePath} → {m.className}.java
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] font-mono pt-1 border-t border-white/10">
+                    <div className="t-subtle p-2 rounded">
+                      <div className="opacity-70 mb-1">Imports (Outgoing)</div>
+                      <div>{activeMod.internalImports?.length ? activeMod.internalImports.join(', ') : 'None'}</div>
+                    </div>
+                    <div className="t-subtle p-2 rounded">
+                      <div className="opacity-70 mb-1">Imported By (Incoming)</div>
+                      <div>{incomingDependents.length ? incomingDependents.join(', ') : 'None'}</div>
+                    </div>
+                    <div className="t-subtle p-2 rounded">
+                      <div className="opacity-70 mb-1">External Dependencies</div>
+                      <div>
+                        {activeMod.externalDependencies?.length
+                          ? activeMod.externalDependencies
+                              .map((d) => `${d.pythonPkg} (${d.validationStatusLabel || d.statusKey || 'mapped'})`)
+                              .join(', ')
+                          : 'None (Pure stdlib/core)'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="space-y-1.5">
               {migrationResult.modules.map((m) => (
