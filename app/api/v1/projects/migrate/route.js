@@ -301,11 +301,74 @@ export async function POST(request) {
     });
   }
 
+  const buildTool = body?.build_tool === 'gradle' ? 'gradle' : 'maven';
+
   if (generatedFiles.length > 0) {
-    generatedFiles.unshift(
-      {
-        name: 'pom.xml',
-        content: `<?xml version="1.0" encoding="UTF-8"?>
+    if (buildTool === 'gradle') {
+      generatedFiles.unshift(
+        {
+          name: 'build.gradle',
+          content: `plugins {
+    id 'java'
+}
+
+group = 'com.jforge'
+version = '1.0.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(${javaVer})
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+`,
+        },
+        {
+          name: 'settings.gradle',
+          content: `rootProject.name = 'migrated-project'\n`,
+        },
+        {
+          name: '.github/workflows/ci.yml',
+          content: `name: J-Forge Gradle CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK ${javaVer}
+        uses: actions/setup-java@v4
+        with:
+          java-version: '${javaVer}'
+          distribution: 'temurin'
+          cache: 'gradle'
+      - name: Build & Test with Gradle
+        run: gradle clean test --no-daemon
+`,
+        }
+      );
+    } else {
+      generatedFiles.unshift(
+        {
+          name: 'pom.xml',
+          content: `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -320,10 +383,10 @@ export async function POST(request) {
   </properties>
 </project>
 `,
-      },
-      {
-        name: '.github/workflows/ci.yml',
-        content: `name: J-Forge Maven CI
+        },
+        {
+          name: '.github/workflows/ci.yml',
+          content: `name: J-Forge Maven CI
 
 on:
   push:
@@ -345,13 +408,15 @@ jobs:
       - name: Build & Test with Maven
         run: mvn -B clean test
 `,
-      }
-    );
+        }
+      );
+    }
   }
 
   return Response.json(
     {
       ok: true,
+      buildTool,
       javaVersion: `Java ${javaVer} LTS`,
       validationStatus: {
         exported: generatedFiles.length > 0,
@@ -359,7 +424,10 @@ jobs:
         compilationVerified: false,
         testVerified: false,
         tier: allStructurallyValid ? 'structurally_validated_export' : 'exported_only',
-        note: 'Generated downloadable Maven project structure. Run mvn clean compile and mvn test locally or in CI to verify full compilation.',
+        note:
+          buildTool === 'gradle'
+            ? 'Generated downloadable Gradle project structure. Run gradle clean test locally or in CI to verify full compilation.'
+            : 'Generated downloadable Maven project structure. Run mvn clean compile and mvn test locally or in CI to verify full compilation.',
       },
       plan: {
         totalFiles: projectFiles.length,

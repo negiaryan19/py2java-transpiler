@@ -44,6 +44,7 @@ export function FilesWorkspaceView({
 }) {
   const [uploadedFiles, setUploadedFiles] = useState([]);
   const [targetJavaVersion, setTargetJavaVersion] = useState('21');
+  const [targetBuildTool, setTargetBuildTool] = useState('maven');
   const [migrating, setMigrating] = useState(false);
   const [migrationError, setMigrationError] = useState('');
   const [migrationResult, setMigrationResult] = useState(null);
@@ -84,6 +85,7 @@ export function FilesWorkspaceView({
         body: JSON.stringify({
           files: payloadFiles.slice(0, 15),
           java_version: targetJavaVersion,
+          build_tool: targetBuildTool,
         }),
       });
       const data = await res.json();
@@ -198,6 +200,15 @@ export function FilesWorkspaceView({
               <option value="17">Java 17 LTS</option>
               <option value="21">Java 21 LTS</option>
             </select>
+            <select
+              value={targetBuildTool}
+              onChange={(e) => setTargetBuildTool(e.target.value)}
+              className="t-subtle px-2.5 py-1.5 text-xs"
+              aria-label="Migration build tool"
+            >
+              <option value="maven">Maven (pom.xml)</option>
+              <option value="gradle">Gradle (build.gradle)</option>
+            </select>
             <label className="t-btn-secondary px-2.5 py-1.5 cursor-pointer">
               <input
                 type="file"
@@ -213,7 +224,7 @@ export function FilesWorkspaceView({
               disabled={migrating}
               className="t-btn-primary px-3 py-1.5 cursor-pointer disabled:opacity-60"
             >
-              {migrating ? 'Migrating...' : 'Migrate Project → Maven'}
+              {migrating ? 'Migrating...' : `Migrate Project → ${targetBuildTool === 'gradle' ? 'Gradle' : 'Maven'}`}
             </button>
           </div>
         </div>
@@ -250,7 +261,7 @@ export function FilesWorkspaceView({
                 className="t-btn-secondary px-3 py-1.5 flex items-center gap-1.5 text-xs cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download Maven ZIP</span>
+                <span>Download {migrationResult.buildTool === 'gradle' ? 'Gradle' : 'Maven'} ZIP</span>
               </button>
             </div>
 

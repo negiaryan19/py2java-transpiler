@@ -56,3 +56,29 @@ test('V2.2 Maven Migration bundles .github/workflows/ci.yml matching target Java
   assert.ok(ciFile.content.includes("java-version: '21'"));
   assert.ok(ciFile.content.includes('mvn -B clean test'));
 });
+
+test('V2.2 Gradle Migration bundles build.gradle, settings.gradle, and Gradle CI workflow', async () => {
+  const req = new Request('http://localhost/api/v1/projects/migrate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      java_version: '21',
+      build_tool: 'gradle',
+      skip_registry: true,
+      files: [{ path: 'app.py', content: 'print("hello gradle")' }],
+    }),
+  });
+
+  const res = await migratePost(req);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.buildTool, 'gradle');
+
+  const buildGradle = body.generatedFiles.find((f) => f.name === 'build.gradle');
+  const settingsGradle = body.generatedFiles.find((f) => f.name === 'settings.gradle');
+  const ciFile = body.generatedFiles.find((f) => f.name === '.github/workflows/ci.yml');
+  assert.ok(buildGradle && buildGradle.content.includes('JavaLanguageVersion.of(21)'));
+  assert.ok(settingsGradle && settingsGradle.content.includes("rootProject.name = 'migrated-project'"));
+  assert.ok(ciFile && ciFile.content.includes('gradle clean test'));
+});

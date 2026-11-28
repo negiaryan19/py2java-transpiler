@@ -456,6 +456,7 @@ export async function GET() {
                   required: ['files'],
                   properties: {
                     java_version: { type: 'string', enum: ['11', '17', '21'], default: '21' },
+                    build_tool: { type: 'string', enum: ['maven', 'gradle'], default: 'maven' },
                     skip_registry: { type: 'boolean', default: false },
                     files: {
                       type: 'array',
