@@ -386,7 +386,6 @@ export default function JForgeOrchestrator() {
                 setPythonCode(draft.pythonCode || '');
                 setJavaCode(draft.javaCode || '');
                 if (draft.javaTargetVersion) setJavaTargetVersion(draft.javaTargetVersion);
-                setActiveView('studio');
                 setAutoSaveStatus('Restored local draft');
               }
             }
@@ -1056,18 +1055,20 @@ export default function JForgeOrchestrator() {
       className={`min-h-screen flex flex-col antialiased ${settings.reducedMotion ? 'reduced-motion' : ''}`}
       style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-main)' }}
     >
-      {/* Top Bar */}
-      <Navigation
-        theme={settings.theme}
-        onToggleTheme={() => updateSetting('theme', settings.theme === 'dark' ? 'light' : 'dark')}
-        onOpenHome={() => setActiveView('landing')}
-        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        onOpenSettings={() => setActiveView('settings')}
-        onOpenVerification={() => setActiveView('verification')}
-        verificationReport={verificationReport}
-        authUser={authUser}
-        onLogout={handleLogout}
-      />
+      {/* Top Bar (hidden on Landing Hero, which has its own navbar) */}
+      {activeView !== 'landing' && (
+        <Navigation
+          theme={settings.theme}
+          onToggleTheme={() => updateSetting('theme', settings.theme === 'dark' ? 'light' : 'dark')}
+          onOpenHome={() => setActiveView('landing')}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          onOpenSettings={() => setActiveView('settings')}
+          onOpenVerification={() => setActiveView('verification')}
+          verificationReport={verificationReport}
+          authUser={authUser}
+          onLogout={handleLogout}
+        />
+      )}
 
       {activeView === 'landing' ? (
         <LandingHeroView
