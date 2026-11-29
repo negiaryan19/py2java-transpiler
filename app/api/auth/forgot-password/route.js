@@ -1,5 +1,10 @@
 import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
-import { isDatabaseConfigured, createPasswordResetCode, resetPasswordWithCode } from '../../../../lib/db.js';
+import {
+  isDatabaseConfigured,
+  isPasswordResetConfigured,
+  createPasswordResetCode,
+  resetPasswordWithCode,
+} from '../../../../lib/db.js';
 
 export async function POST(request) {
   const rl = await checkDistributedRateLimit(request, {
@@ -9,6 +14,13 @@ export async function POST(request) {
   });
   if (!rl.allowed) {
     return rl.response;
+  }
+
+  if (!isPasswordResetConfigured()) {
+    return Response.json(
+      { ok: false, error: 'Password reset is not configured.' },
+      { status: 503 }
+    );
   }
 
   if (!(await isDatabaseConfigured())) {
