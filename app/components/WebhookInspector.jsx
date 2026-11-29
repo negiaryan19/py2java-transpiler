@@ -47,6 +47,24 @@ export default function WebhookInspector({
         '';
       const customSecret = webhookSigningSecret.trim();
 
+      if (!customSecret) {
+        setVerificationResult({
+          verified: false,
+          message: 'Enter the test signing secret to verify this delivery. Server signing secrets are never exposed to the browser.',
+          webhookId: selectedWebhook.id,
+        });
+        return;
+      }
+
+      if (!rawSig) {
+        setVerificationResult({
+          verified: false,
+          message: 'No signature is available for this delivery. Trigger a new test webhook with your custom signing secret.',
+          webhookId: selectedWebhook.id,
+        });
+        return;
+      }
+
       const res = await fetch('/api/v1/webhook-verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -126,7 +144,7 @@ export default function WebhookInspector({
               type="password"
               value={webhookSigningSecret}
               onChange={(e) => setWebhookSigningSecret(e.target.value)}
-              placeholder="Leave blank to sign & verify via server WEBHOOK_SECRET"
+              placeholder="Required to inspect and verify test signatures"
               className="w-full px-3 py-2 t-surface text-xs focus:outline-none"
             />
           </div>
@@ -304,7 +322,7 @@ export default function WebhookInspector({
         </div>
 
         <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-          Validates that incoming webhook payloads match their cryptographic HMAC-SHA256 signature using constant-time byte comparison (<code className="font-mono">crypto.timingSafeEqual</code>) to prevent timing attacks.
+          For test deliveries, enter your own signing secret to inspect and validate its HMAC-SHA256 signature with constant-time byte comparison (<code className="font-mono">crypto.timingSafeEqual</code>). Server signing secrets are never returned to the browser.
         </p>
 
         {verificationResult && verificationResult.webhookId === selectedWebhook?.id && (

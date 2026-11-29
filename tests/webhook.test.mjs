@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
-import { dispatchWebhook, computeWebhookSignature } from '../lib/webhook.js';
+import { createPublicWebhookDeliveryReport, dispatchWebhook, computeWebhookSignature } from '../lib/webhook.js';
 import { POST as verifyPost } from '../app/api/v1/webhook-verify/route.js';
 import { POST as convertPost } from '../app/api/v1/convert/route.js';
 
@@ -78,7 +78,7 @@ test('Webhook Dispatcher: Fails gracefully without throwing on invalid URL', asy
   assert.ok(report.error);
 });
 
-test('Convert Route: Dispatches relative webhook_url and returns verifiable HMAC headers', async () => {
+test('Convert Route: Dispatches relative webhook_url without exposing server HMAC headers', async () => {
   process.env.APP_API_KEY = 'ciap-secret-key-2026';
   process.env.WEBHOOK_SECRET = 'whsec_test_server_secret_99481a';
   const origGeminiKey = process.env.GEMINI_API_KEY;
@@ -114,20 +114,39 @@ test('Convert Route: Dispatches relative webhook_url and returns verifiable HMAC
     assert.equal(capturedUrl, 'http://localhost:3000/api/v1/webhook-demo');
     assert.equal(data.webhook_delivery.dispatched, true);
     assert.equal(data.webhook_delivery.status_code, 200);
-    assert.ok(data.webhook_delivery.headers['X-Signature-SHA256'].startsWith('sha256='));
-
-    const verifyRes = await verifyPost({
-      json: async () => ({
-        payload: data.webhook_delivery.payload,
-        signature: data.webhook_delivery.headers['X-Signature-SHA256'],
-      }),
-    });
-    const verifyJson = await verifyRes.json();
-    assert.equal(verifyJson.verified, true);
+    assert.equal(data.webhook_delivery.headers['X-Signature-SHA256'], undefined);
+    assert.equal(data.webhook_delivery.headers['X-JForge-Signature'], undefined);
+    assert.equal(data.webhook_delivery.signature, undefined);
+    assert.equal(data.webhook_delivery.signature_redacted, true);
   } finally {
     globalThis.fetch = origFetch;
     if (origGeminiKey !== undefined) {
       process.env.GEMINI_API_KEY = origGeminiKey;
     }
   }
+});
+
+test('Public webhook report only includes signature headers for a caller-provided secret', () => {
+  const report = {
+    dispatched: true,
+    deliveryId: 'wh_test',
+    targetUrl: 'https://example.com/hook',
+    statusCode: 200,
+    ok: true,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Event-Type': 'test.event',
+      'X-Signature-SHA256': 'sha256=server-derived-hmac',
+      'X-JForge-Signature': 't=1,v1=server-derived-hmac',
+    },
+    payload: { ok: true },
+  };
+
+  const redacted = createPublicWebhookDeliveryReport(report);
+  assert.equal(redacted.headers['X-Signature-SHA256'], undefined);
+  assert.equal(redacted.signature_redacted, true);
+
+  const customSecretReport = createPublicWebhookDeliveryReport(report, { includeSignature: true });
+  assert.equal(customSecretReport.headers['X-Signature-SHA256'], 'sha256=server-derived-hmac');
+  assert.equal(customSecretReport.signature_redacted, false);
 });
