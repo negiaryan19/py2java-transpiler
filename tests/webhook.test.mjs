@@ -1,9 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
-import { createPublicWebhookDeliveryReport, dispatchWebhook, computeWebhookSignature } from '../lib/webhook.js';
+import {
+  clearWebhookReplayCache,
+  createPublicWebhookDeliveryReport,
+  dispatchWebhook,
+  computeWebhookSignature,
+  verifyWebhookDelivery,
+} from '../lib/webhook.js';
 import { POST as verifyPost } from '../app/api/v1/webhook-verify/route.js';
 import { POST as convertPost } from '../app/api/v1/convert/route.js';
+import { POST as webhookDemoPost } from '../app/api/v1/webhook-demo/route.js';
 
 test('Webhook Dispatcher: Computes valid HMAC SHA-256 signature and passes verification', async () => {
   const secret = 'whsec_btin337_ciap_99481a';
@@ -30,8 +37,9 @@ test('Webhook Dispatcher: Computes valid HMAC SHA-256 signature and passes verif
     const payloadStr = JSON.stringify(report.payload);
     assert.equal(capturedInit.body, payloadStr);
 
-    const expectedHex = crypto.createHmac('sha256', secret).update(payloadStr).digest('hex');
-    assert.equal(computeWebhookSignature(report.payload, secret), expectedHex);
+    const timestampSeconds = capturedInit.headers['X-JForge-Signature'].match(/t=(\d+)/)[1];
+    const expectedHex = crypto.createHmac('sha256', secret).update(`${timestampSeconds}.${payloadStr}`).digest('hex');
+    assert.equal(computeWebhookSignature(report.payload, secret, timestampSeconds), expectedHex);
     assert.equal(report.headers['X-Signature-SHA256'], `sha256=${expectedHex}`);
     assert.ok(report.headers['X-JForge-Signature'].endsWith(`v1=${expectedHex}`));
 
@@ -43,7 +51,7 @@ test('Webhook Dispatcher: Computes valid HMAC SHA-256 signature and passes verif
     const verifyRes = await verifyPost({
       json: async () => ({
         payload: report.payload,
-        signature: report.headers['X-Signature-SHA256'],
+        signature: report.headers['X-JForge-Signature'],
         secret,
       }),
     });
@@ -64,6 +72,66 @@ test('Webhook Dispatcher: Computes valid HMAC SHA-256 signature and passes verif
     assert.equal(verifyV1Json.verified, true);
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+test('Webhook receiver verification rejects stale and replayed timestamped deliveries', () => {
+  clearWebhookReplayCache();
+  const secret = 'whsec_replay_test_secret';
+  const nowSeconds = 1_700_000_000;
+  const body = '{"id":"wh_replay","event":"test"}';
+  const digest = computeWebhookSignature(body, secret, nowSeconds);
+  const signatureHeader = `t=${nowSeconds},v1=${digest}`;
+
+  assert.equal(
+    verifyWebhookDelivery({ body, signatureHeader, deliveryId: 'wh_replay', signingSecret: secret, nowSeconds }).valid,
+    true
+  );
+  const replay = verifyWebhookDelivery({ body, signatureHeader, deliveryId: 'wh_replay', signingSecret: secret, nowSeconds });
+  assert.equal(replay.statusCode, 409);
+
+  const stale = verifyWebhookDelivery({
+    body,
+    signatureHeader: `t=${nowSeconds - 301},v1=${computeWebhookSignature(body, secret, nowSeconds - 301)}`,
+    deliveryId: 'wh_stale',
+    signingSecret: secret,
+    nowSeconds,
+  });
+  assert.equal(stale.statusCode, 401);
+});
+
+test('Webhook demo accepts signed fresh deliveries and never echoes signature material', async () => {
+  clearWebhookReplayCache();
+  const originalSecret = process.env.WEBHOOK_SECRET;
+  const secret = 'whsec_demo_receiver_secret';
+  process.env.WEBHOOK_SECRET = secret;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const body = JSON.stringify({ id: 'wh_demo_fresh', event: 'code.conversion.completed' });
+  const signature = `t=${nowSeconds},v1=${computeWebhookSignature(body, secret, nowSeconds)}`;
+  const makeRequest = () =>
+    new Request('http://localhost:3000/api/v1/webhook-demo', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-jforge-delivery': 'wh_demo_fresh',
+        'x-jforge-signature': signature,
+      },
+      body,
+    });
+
+  try {
+    const accepted = await webhookDemoPost(makeRequest());
+    assert.equal(accepted.status, 200);
+    const acceptedBody = await accepted.json();
+    assert.equal(acceptedBody.received, true);
+    assert.equal(acceptedBody.signature, undefined);
+
+    const replay = await webhookDemoPost(makeRequest());
+    assert.equal(replay.status, 409);
+  } finally {
+    if (originalSecret === undefined) delete process.env.WEBHOOK_SECRET;
+    else process.env.WEBHOOK_SECRET = originalSecret;
+    clearWebhookReplayCache();
   }
 });
 
