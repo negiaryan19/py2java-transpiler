@@ -1,7 +1,7 @@
 # J-Forge V2 Testing Methodology & Suite Inventory
 
 ## Automated Checks Run
-- `npm test` (`node --test tests/*.test.mjs`): **103 / 103 tests passing** (0 failures, 0 skipped) across **24 test files**.
+- `npm test` (`node --test tests/*.test.mjs`): **112 / 112 tests passing** (0 failures, 0 skipped) across **26 test files**.
 - `npm run lint` (`eslint`): **0 errors, 0 warnings**.
 - `npm run build` (`next build` Next.js 16.4.6 Turbopack): **Compiled cleanly (`31/31` routes)**.
 
