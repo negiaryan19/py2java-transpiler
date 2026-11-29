@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server.js';
 import { authenticateUser, isDatabaseConfigured } from '../../../../lib/db.js';
 import { createSessionToken, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from '../../../../lib/session.js';
-import { checkRateLimit } from '../../../../lib/rate-limit.js';
+import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 
 /**
  * POST /api/auth/login
  * Authenticates a user with email + password and issues a session cookie.
  */
 export async function POST(request) {
-  const rateLimit = checkRateLimit(request, { limit: 15, windowMs: 5 * 60 * 1000, keyPrefix: 'login:' });
+  const rateLimit = await checkDistributedRateLimit(request, { limit: 15, windowMs: 5 * 60 * 1000, keyPrefix: 'login:' });
   if (!rateLimit.allowed) {
     return rateLimit.response;
   }
@@ -20,12 +20,9 @@ export async function POST(request) {
     );
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ ok: false, error: 'Invalid JSON body.' }, { status: 400 });
-  }
+  const parsed = await readBoundedJson(request, 16384);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const { email, password } = body || {};
 

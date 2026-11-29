@@ -486,8 +486,8 @@ export function VerificationStudioView({
             </div>
             <div className="text-xs font-mono opacity-75">
               {hasReport
-                ? `Python sandbox RTT: ${verificationReport.python?.executionTimeMs ?? 0}ms · Java sandbox RTT: ${verificationReport.java?.executionTimeMs ?? 0}ms`
-                : 'Convert Python code and click "Run Again" to execute in isolated containers.'}
+                ? `Target: ${javaVersion} · Sandbox: OpenJDK 21 · Py RTT: ${verificationReport.python?.executionTimeMs ?? 0}ms · Java RTT: ${verificationReport.java?.executionTimeMs ?? 0}ms`
+                : 'Convert Python code and click "Run Again" to execute in external Wandbox containers.'}
             </div>
           </div>
         </div>
@@ -653,7 +653,7 @@ export function AssistantWorkspaceView({
       <div>
         <h1 className="text-xl font-bold tracking-tight heading-font">AI Assistant</h1>
         <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-          Context-aware Python-to-Java companion grounded in your current workspace editors
+          Context-aware Python-to-Java companion grounded in your current workspace editors (sends active prompt/code to Google Gemini when enabled)
         </p>
       </div>
 

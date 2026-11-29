@@ -71,6 +71,27 @@ const INITIAL_SAMPLE_WEBHOOK = {
   },
 };
 
+function mergeSelectionIntoJavaClass(existingJava, fragment) {
+  const existing = typeof existingJava === 'string' ? existingJava.trim() : '';
+  const rawFrag = typeof fragment === 'string' ? fragment.trim() : '';
+  if (!existing || !/\bclass\s+\w+/.test(existing)) {
+    return rawFrag;
+  }
+
+  let inner = rawFrag.replace(/^\s*package\s+[a-zA-Z0-9_.]+\s*;\s*\n?/gm, '').replace(/^\s*import\s+[^\n;]+;\s*\n?/gm, '').trim();
+  const classMatch = inner.match(/\bpublic\s+class\s+\w+\s*\{([\s\S]*)\}\s*$/);
+  if (classMatch) {
+    inner = classMatch[1].trim();
+  }
+  const lastBrace = existing.lastIndexOf('}');
+  if (lastBrace < 0) return `${existing}\n\n${inner}`;
+  const indented = inner
+    .split('\n')
+    .map((l) => (l.trim() ? `    ${l}` : ''))
+    .join('\n');
+  return `${existing.slice(0, lastBrace).trimEnd()}\n\n    // Merged converted selection\n${indented}\n${existing.slice(lastBrace)}`;
+}
+
 function computeProgramStdout(pyCode) {
   if (!pyCode || !pyCode.trim()) return '';
   const outputs = evaluatePythonStdout(pyCode);
@@ -129,6 +150,8 @@ export default function JForgeOrchestrator() {
   const [programStdin, setProgramStdin] = useState('');
   const [multiTestCases, setMultiTestCases] = useState([]);
   const [previousJavaCode, setPreviousJavaCode] = useState(null);
+  const [redoJavaCode, setRedoJavaCode] = useState(null);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
   const [generatedUnitTest, setGeneratedUnitTest] = useState('');
   const [isGeneratingTests, setIsGeneratingTests] = useState(false);
 
@@ -197,14 +220,36 @@ export default function JForgeOrchestrator() {
 
   const applyJavaChangeWithUndo = (nextJava) => {
     setPreviousJavaCode(javaCode);
+    setRedoJavaCode(null);
     setJavaCode(nextJava);
+    if (verificationReport) setVerificationReport(null);
+    if (generatedUnitTest) setGeneratedUnitTest('');
   };
 
   const handleUndoJava = () => {
     if (!previousJavaCode) return;
+    setRedoJavaCode(javaCode);
     setJavaCode(previousJavaCode);
     setPreviousJavaCode(null);
+    if (verificationReport) setVerificationReport(null);
+    if (generatedUnitTest) setGeneratedUnitTest('');
     showToast('Reverted previous Java edit');
+  };
+
+  const handleRedoJava = () => {
+    if (!redoJavaCode) return;
+    setPreviousJavaCode(javaCode);
+    setJavaCode(redoJavaCode);
+    setRedoJavaCode(null);
+    if (verificationReport) setVerificationReport(null);
+    if (generatedUnitTest) setGeneratedUnitTest('');
+    showToast('Reapplied undone Java edit');
+  };
+
+  const handleInsertJavaSelection = (fragment) => {
+    const merged = mergeSelectionIntoJavaClass(javaCode, fragment);
+    applyJavaChangeWithUndo(merged);
+    showToast('Inserted converted selection into Java workspace');
   };
 
   const updateSetting = (key, value) => {
@@ -231,6 +276,10 @@ export default function JForgeOrchestrator() {
   const storageScope = resolvedUserId ? `u_${String(resolvedUserId).replace(/[^a-zA-Z0-9_-]/g, '')}` : 'guest';
   const draftStorageKey = `jforge_draft_${storageScope}`;
   const historyStorageKey = `jforge_history_${storageScope}`;
+  const scopedKeysRef = useRef({ draftKey: draftStorageKey, historyKey: historyStorageKey });
+  useEffect(() => {
+    scopedKeysRef.current = { draftKey: draftStorageKey, historyKey: historyStorageKey };
+  }, [draftStorageKey, historyStorageKey]);
 
   const resetActiveWorkspaceState = () => {
     if (draftTimerRef.current) {
@@ -240,6 +289,19 @@ export default function JForgeOrchestrator() {
     setHistory([]);
     setPythonCode('');
     setJavaCode('');
+    setSelectedPython('');
+    setPreviousJavaCode(null);
+    setRedoJavaCode(null);
+    setMultiTestCases([]);
+    setProgramStdin('');
+    setSelfHealing(null);
+    setAdditionalInstructions('');
+    setWebhookDeliveries([INITIAL_SAMPLE_WEBHOOK]);
+    setSelectedWebhookIndex(0);
+    setPgResponseBody('');
+    setPgResponseHeaders({});
+    setPgResponseLatency(0);
+    setPgStatusBadge({ code: 200, text: 'Ready', color: 'emerald' });
     setConversionTitle('Untitled conversion');
     setVerificationReport(null);
     setGeneratedUnitTest('');
@@ -255,6 +317,7 @@ export default function JForgeOrchestrator() {
       },
     ]);
     setActiveFileId('tab_1');
+    setSessionEpoch((e) => e + 1);
   };
 
   const handleClearLocalData = () => {
@@ -296,6 +359,10 @@ export default function JForgeOrchestrator() {
         const activeHistKey = `jforge_history_${activeScope}`;
 
         try {
+          // Always scrub deprecated unscoped localStorage keys to prevent cross-account leakage
+          localStorage.removeItem('jforge_draft_v2');
+          localStorage.removeItem('jforge_history');
+
           const savedSettingsRaw = localStorage.getItem('jforge_settings');
           const parsedSettings = savedSettingsRaw ? JSON.parse(savedSettingsRaw) : null;
           if (parsedSettings && typeof parsedSettings === 'object') {
@@ -319,7 +386,6 @@ export default function JForgeOrchestrator() {
                 setPythonCode(draft.pythonCode || '');
                 setJavaCode(draft.javaCode || '');
                 if (draft.javaTargetVersion) setJavaTargetVersion(draft.javaTargetVersion);
-                setActiveView('studio');
                 setAutoSaveStatus('Restored local draft');
               }
             }
@@ -371,8 +437,25 @@ export default function JForgeOrchestrator() {
 
     void syncSessionAndWorkspace(true);
 
+    const clearScopedStorageKeys = () => {
+      try {
+        localStorage.removeItem(scopedKeysRef.current.draftKey);
+        localStorage.removeItem(scopedKeysRef.current.historyKey);
+        localStorage.removeItem('jforge_draft_guest');
+        localStorage.removeItem('jforge_history_guest');
+        localStorage.removeItem('jforge_draft_v2');
+        localStorage.removeItem('jforge_history');
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
     const onStorageSync = (e) => {
       if (e.key === 'jforge_auth_sync_event') {
+        authEpochRef.current += 1;
+        if (String(e.newValue || '').startsWith('logout_')) {
+          clearScopedStorageKeys();
+        }
         resetActiveWorkspaceState();
         setAuthUser(null);
         void syncSessionAndWorkspace(true);
@@ -383,7 +466,11 @@ export default function JForgeOrchestrator() {
     let bc = null;
     if (typeof BroadcastChannel !== 'undefined') {
       bc = new BroadcastChannel('jforge_auth_sync');
-      bc.onmessage = () => {
+      bc.onmessage = (evt) => {
+        authEpochRef.current += 1;
+        if (evt?.data?.type === 'logout') {
+          clearScopedStorageKeys();
+        }
         resetActiveWorkspaceState();
         setAuthUser(null);
         void syncSessionAndWorkspace(true);
@@ -650,6 +737,7 @@ export default function JForgeOrchestrator() {
     stdinVal = programStdin
   ) => {
     if (!pyCode?.trim() || !jCode?.trim() || isRepairing) return null;
+    const captureEpoch = authEpochRef.current;
     setIsRepairing(true);
     try {
       const res = await fetch('/api/v1/repair', {
@@ -665,6 +753,7 @@ export default function JForgeOrchestrator() {
         }),
       });
       const rep = await res.json();
+      if (authEpochRef.current !== captureEpoch) return null;
       if (rep?.repaired && rep.javaCode) {
         applyJavaChangeWithUndo(rep.javaCode);
         if (rep.verification) {
@@ -679,7 +768,7 @@ export default function JForgeOrchestrator() {
       }
       return rep;
     } catch {
-      showToast('Repair request failed');
+      if (authEpochRef.current === captureEpoch) showToast('Repair request failed');
       return null;
     } finally {
       setIsRepairing(false);
@@ -688,11 +777,17 @@ export default function JForgeOrchestrator() {
 
   const runVerification = async (pyCode, jCode, stdinVal = '', casesOverride = multiTestCases) => {
     if (!pyCode?.trim() || !jCode?.trim()) return null;
+    const captureEpoch = authEpochRef.current;
     const ctrl = new AbortController();
     cancelRef.current.abortController = ctrl;
     setIsVerifying(true);
     try {
-      const payload = { python_code: pyCode, java_code: jCode, stdin: stdinVal };
+      const payload = {
+        python_code: pyCode,
+        java_code: jCode,
+        stdin: stdinVal,
+        java_version: javaTargetVersion.replace(/[^0-9]/g, '') || '21',
+      };
       if (Array.isArray(casesOverride) && casesOverride.length > 0) {
         payload.test_cases = casesOverride;
       }
@@ -702,8 +797,9 @@ export default function JForgeOrchestrator() {
         body: JSON.stringify(payload),
         signal: ctrl.signal,
       });
-      if (cancelRef.current.cancelled) return null;
+      if (cancelRef.current.cancelled || authEpochRef.current !== captureEpoch) return null;
       const data = await res.json();
+      if (authEpochRef.current !== captureEpoch) return null;
       setVerificationReport(data);
       if (data?.status) {
         setHistory((prev) => {
@@ -759,6 +855,7 @@ export default function JForgeOrchestrator() {
     }
 
     cancelRef.current = { cancelled: false, abortController: null };
+    const captureEpoch = authEpochRef.current;
     setIsTranspiling(true);
     const startTime = performance.now();
     const targetJava = javaTargetVersion.replace(/[^0-9]/g, '') || '21';
@@ -774,7 +871,7 @@ export default function JForgeOrchestrator() {
         conversionConfig,
       });
 
-      if (cancelRef.current.cancelled) return;
+      if (cancelRef.current.cancelled || authEpochRef.current !== captureEpoch) return;
 
       if (typeof actionRes?.guestRemaining === 'number') {
         setGuestRemaining(actionRes.guestRemaining);
@@ -958,18 +1055,20 @@ export default function JForgeOrchestrator() {
       className={`min-h-screen flex flex-col antialiased ${settings.reducedMotion ? 'reduced-motion' : ''}`}
       style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-main)' }}
     >
-      {/* Top Bar */}
-      <Navigation
-        theme={settings.theme}
-        onToggleTheme={() => updateSetting('theme', settings.theme === 'dark' ? 'light' : 'dark')}
-        onOpenHome={() => setActiveView('landing')}
-        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        onOpenSettings={() => setActiveView('settings')}
-        onOpenVerification={() => setActiveView('verification')}
-        verificationReport={verificationReport}
-        authUser={authUser}
-        onLogout={handleLogout}
-      />
+      {/* Top Bar (hidden on Landing Hero, which has its own navbar) */}
+      {activeView !== 'landing' && (
+        <Navigation
+          theme={settings.theme}
+          onToggleTheme={() => updateSetting('theme', settings.theme === 'dark' ? 'light' : 'dark')}
+          onOpenHome={() => setActiveView('landing')}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          onOpenSettings={() => setActiveView('settings')}
+          onOpenVerification={() => setActiveView('verification')}
+          verificationReport={verificationReport}
+          authUser={authUser}
+          onLogout={handleLogout}
+        />
+      )}
 
       {activeView === 'landing' ? (
         <LandingHeroView
@@ -989,6 +1088,7 @@ export default function JForgeOrchestrator() {
           <main className="flex-1 p-3 sm:p-4 lg:p-6 overflow-y-auto min-w-0 max-w-[1600px] w-full mx-auto">
             {activeView === 'dashboard' && (
               <DashboardWorkspaceView
+                key={`dash:${sessionEpoch}:${resolvedUserId || 'guest'}`}
                 authUser={authUser}
                 history={history}
                 workspaceFiles={syncedWorkspaceFiles}
@@ -1011,6 +1111,7 @@ export default function JForgeOrchestrator() {
 
             {activeView === 'studio' && (
               <TranspilerStudio
+                key={`studio:${sessionEpoch}:${resolvedUserId || 'guest'}`}
                 conversionTitle={conversionTitle}
                 onChangeTitle={setConversionTitle}
                 pythonCode={pythonCode}
@@ -1051,8 +1152,11 @@ export default function JForgeOrchestrator() {
                 isRepairing={isRepairing}
                 onRepairJava={() => handleRepairJava()}
                 onApplyJavaEdit={applyJavaChangeWithUndo}
+                onInsertJavaSelection={handleInsertJavaSelection}
                 canUndoJava={Boolean(previousJavaCode)}
                 onUndoJava={handleUndoJava}
+                canRedoJava={Boolean(redoJavaCode)}
+                onRedoJava={handleRedoJava}
                 programStdin={programStdin}
                 setProgramStdin={setProgramStdin}
                 multiTestCases={multiTestCases}
@@ -1078,6 +1182,7 @@ export default function JForgeOrchestrator() {
 
             {activeView === 'assistant' && (
               <AssistantWorkspaceView
+                key={`assistant:${sessionEpoch}:${resolvedUserId || 'guest'}`}
                 pythonCode={pythonCode}
                 javaCode={javaCode}
                 selectedPython={selectedPython}
@@ -1092,6 +1197,7 @@ export default function JForgeOrchestrator() {
 
             {activeView === 'verification' && (
               <VerificationStudioView
+                key={`verify:${sessionEpoch}:${resolvedUserId || 'guest'}`}
                 pythonCode={pythonCode}
                 javaCode={javaCode}
                 javaVersion={javaTargetVersion}
@@ -1105,6 +1211,7 @@ export default function JForgeOrchestrator() {
 
             {activeView === 'files' && (
               <FilesWorkspaceView
+                key={`files:${sessionEpoch}:${resolvedUserId || 'guest'}`}
                 files={syncedWorkspaceFiles}
                 activeFileId={activeFileId}
                 onSelectFile={handleSelectWorkspaceFile}
@@ -1116,6 +1223,7 @@ export default function JForgeOrchestrator() {
 
             {activeView === 'history' && (
               <HistoryWorkspaceView
+                key={`history:${sessionEpoch}:${resolvedUserId || 'guest'}`}
                 authUser={authUser}
                 history={history}
                 workspaceFiles={syncedWorkspaceFiles}
@@ -1140,6 +1248,7 @@ export default function JForgeOrchestrator() {
 
             {activeView === 'tests' && (
               <TestsWorkspaceView
+                key={`tests:${sessionEpoch}:${resolvedUserId || 'guest'}`}
                 javaCode={javaCode}
                 generatedUnitTest={generatedUnitTest || (javaCode.trim() ? generateJUnitTestSuite({ javaCode, verificationReport }) : '')}
                 verificationReport={verificationReport}
@@ -1160,6 +1269,7 @@ export default function JForgeOrchestrator() {
 
             {activeView === 'comparison' && (
               <CodeComparisonView
+                key={`cmp:${sessionEpoch}:${resolvedUserId || 'guest'}`}
                 pythonCode={pythonCode}
                 javaCode={javaCode}
                 onEditPython={(val) => {
@@ -1172,7 +1282,7 @@ export default function JForgeOrchestrator() {
             )}
 
             {activeView === 'analysis' && (
-              <AnalysisWorkspaceView pythonCode={pythonCode} javaCode={javaCode} />
+              <AnalysisWorkspaceView key={`analysis:${sessionEpoch}:${resolvedUserId || 'guest'}`} pythonCode={pythonCode} javaCode={javaCode} />
             )}
 
             {activeView === 'learning' && (

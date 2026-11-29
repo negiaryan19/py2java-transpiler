@@ -44,9 +44,11 @@ export function FilesWorkspaceView({
 }) {
   const [uploadedFiles, setUploadedFiles] = useState([]);
   const [targetJavaVersion, setTargetJavaVersion] = useState('21');
+  const [targetBuildTool, setTargetBuildTool] = useState('maven');
   const [migrating, setMigrating] = useState(false);
   const [migrationError, setMigrationError] = useState('');
   const [migrationResult, setMigrationResult] = useState(null);
+  const [selectedGraphModule, setSelectedGraphModule] = useState(null);
 
   const handleUploadProjectFiles = async (event) => {
     const fileList = Array.from(event.target.files || []).slice(0, 15);
@@ -83,6 +85,7 @@ export function FilesWorkspaceView({
         body: JSON.stringify({
           files: payloadFiles.slice(0, 15),
           java_version: targetJavaVersion,
+          build_tool: targetBuildTool,
         }),
       });
       const data = await res.json();
@@ -197,6 +200,15 @@ export function FilesWorkspaceView({
               <option value="17">Java 17 LTS</option>
               <option value="21">Java 21 LTS</option>
             </select>
+            <select
+              value={targetBuildTool}
+              onChange={(e) => setTargetBuildTool(e.target.value)}
+              className="t-subtle px-2.5 py-1.5 text-xs"
+              aria-label="Migration build tool"
+            >
+              <option value="maven">Maven (pom.xml)</option>
+              <option value="gradle">Gradle (build.gradle)</option>
+            </select>
             <label className="t-btn-secondary px-2.5 py-1.5 cursor-pointer">
               <input
                 type="file"
@@ -212,7 +224,7 @@ export function FilesWorkspaceView({
               disabled={migrating}
               className="t-btn-primary px-3 py-1.5 cursor-pointer disabled:opacity-60"
             >
-              {migrating ? 'Migrating...' : 'Migrate Project → Maven'}
+              {migrating ? 'Migrating...' : `Migrate Project → ${targetBuildTool === 'gradle' ? 'Gradle' : 'Maven'}`}
             </button>
           </div>
         </div>
@@ -230,6 +242,16 @@ export function FilesWorkspaceView({
                 <span className="text-emerald-400 font-semibold">
                   {migrationResult.plan.pythonModules} module(s) converted → {migrationResult.javaVersion}
                 </span>
+                <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[11px]">
+                  {migrationResult.validationStatus?.structurallyValidated
+                    ? 'Structurally Validated Export (Not Compiled Remotely)'
+                    : 'Exported Structure Only (Not Compiled Remotely)'}
+                </span>
+                {migrationResult.generatedFiles?.some((f) => f.name === '.github/workflows/ci.yml') && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[11px]">
+                    CI Workflow Included (.github/workflows/ci.yml)
+                  </span>
+                )}
                 <span style={{ color: 'var(--text-secondary)' }}>
                   Entrypoints: {migrationResult.plan.entrypoints.length ? migrationResult.plan.entrypoints.join(', ') : 'None detected'}
                 </span>
@@ -239,9 +261,27 @@ export function FilesWorkspaceView({
                 className="t-btn-secondary px-3 py-1.5 flex items-center gap-1.5 text-xs cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download Maven ZIP</span>
+                <span>Download {migrationResult.buildTool === 'gradle' ? 'Gradle' : 'Maven'} ZIP</span>
               </button>
             </div>
+
+            {migrationResult.plan.circularDependencies?.length > 0 && (
+              <div className="p-2.5 rounded border border-rose-500/40 bg-rose-500/10 text-xs font-mono space-y-1">
+                <div className="font-semibold text-rose-300">Circular Import Cycles Detected</div>
+                {migrationResult.plan.circularDependencies.map((c, idx) => (
+                  <div key={idx} className="text-rose-200/90">{c}</div>
+                ))}
+              </div>
+            )}
+
+            {migrationResult.plan.missingDependencies?.length > 0 && (
+              <div className="p-2.5 rounded border border-amber-500/40 bg-amber-500/10 text-xs font-mono space-y-1">
+                <div className="font-semibold text-amber-300">Unresolved / Manual External Dependencies</div>
+                {migrationResult.plan.missingDependencies.map((d, idx) => (
+                  <div key={idx} className="text-amber-200/90">{d.file}: {d.module} ({d.status})</div>
+                ))}
+              </div>
+            )}
 
             {migrationResult.plan.manualInterventionRequired?.length > 0 && (
               <div className="p-2.5 rounded border border-amber-500/40 bg-amber-500/10 text-xs font-mono space-y-1">
@@ -253,6 +293,79 @@ export function FilesWorkspaceView({
                 ))}
               </div>
             )}
+
+            {migrationResult.modules?.length > 0 && (() => {
+              const activeMod =
+                migrationResult.modules.find((m) => m.sourcePath === selectedGraphModule) ||
+                migrationResult.modules[0];
+              const circularText = (migrationResult.plan?.circularDependencies || []).join(' ');
+              const activeStem = activeMod.sourcePath.replace(/\.py$/i, '').split('/').pop();
+              const incomingDependents = migrationResult.modules
+                .filter(
+                  (other) =>
+                    other.sourcePath !== activeMod.sourcePath &&
+                    (other.internalImports || []).some(
+                      (imp) => imp === activeStem || imp.endsWith(`.${activeStem}`)
+                    )
+                )
+                .map((other) => other.sourcePath);
+
+              return (
+                <div className="p-3 rounded border border-white/10 bg-black/20 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                    <span className="font-semibold text-slate-200">Interactive Module &amp; Dependency Graph</span>
+                    <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                      Click a module node to inspect imports &amp; external dependencies
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {migrationResult.modules.map((m) => {
+                      const isSelected = activeMod.sourcePath === m.sourcePath;
+                      const inCycle = circularText.includes(m.sourcePath);
+                      const ringClass = inCycle
+                        ? 'border-rose-500/60 bg-rose-500/10 text-rose-200'
+                        : m.compatibilityStatus === 'has_unsupported'
+                        ? 'border-amber-500/60 bg-amber-500/10 text-amber-200'
+                        : m.isEntrypoint
+                        ? 'border-sky-500/60 bg-sky-500/10 text-sky-200'
+                        : 'border-white/15 bg-white/5 text-slate-200';
+                      return (
+                        <button
+                          key={m.sourcePath}
+                          type="button"
+                          onClick={() => setSelectedGraphModule(m.sourcePath)}
+                          className={`px-2.5 py-1.5 rounded border text-[11px] font-mono cursor-pointer transition ${ringClass} ${
+                            isSelected ? 'ring-2 ring-orange-400/70' : 'opacity-85 hover:opacity-100'
+                          }`}
+                        >
+                          {m.sourcePath} → {m.className}.java
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] font-mono pt-1 border-t border-white/10">
+                    <div className="t-subtle p-2 rounded">
+                      <div className="opacity-70 mb-1">Imports (Outgoing)</div>
+                      <div>{activeMod.internalImports?.length ? activeMod.internalImports.join(', ') : 'None'}</div>
+                    </div>
+                    <div className="t-subtle p-2 rounded">
+                      <div className="opacity-70 mb-1">Imported By (Incoming)</div>
+                      <div>{incomingDependents.length ? incomingDependents.join(', ') : 'None'}</div>
+                    </div>
+                    <div className="t-subtle p-2 rounded">
+                      <div className="opacity-70 mb-1">External Dependencies</div>
+                      <div>
+                        {activeMod.externalDependencies?.length
+                          ? activeMod.externalDependencies
+                              .map((d) => `${d.pythonPkg} (${d.validationStatusLabel || d.statusKey || 'mapped'})`)
+                              .join(', ')
+                          : 'None (Pure stdlib/core)'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="space-y-1.5">
               {migrationResult.modules.map((m) => (
@@ -686,6 +799,11 @@ export function AnalysisWorkspaceView({ pythonCode = '', javaCode = '' }) {
                   </span>
                 </div>
                 <p className="opacity-85">{d.compatibilityNote}</p>
+                {d.registryNote && (
+                  <p className="text-[11px] opacity-75 font-mono">
+                    {d.registryNote} · Build verified: {d.compileVerified ? 'Yes' : 'No (requires local mvn compile)'}
+                  </p>
+                )}
                 {d.manualMigration && (
                   <p className="text-amber-400/90 text-[11px] flex items-center gap-1">
                     <AlertTriangle className="w-3 h-3 shrink-0" />

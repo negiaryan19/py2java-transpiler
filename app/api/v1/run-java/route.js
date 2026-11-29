@@ -1,29 +1,23 @@
-import { checkRateLimit } from '../../../../lib/rate-limit.js';
+import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 import { validateCodePayload, MAX_CODE_CHARS } from '../../../../lib/security.js';
 import { runJavaInSandbox } from '../../../../lib/java-sandbox.js';
 
 export const maxDuration = 30;
 
 export async function POST(request) {
-  const rl = checkRateLimit(request, {
+  const rl = await checkDistributedRateLimit(request, {
     keyPrefix: 'run_java:',
     limit: 15,
     windowMs: 60 * 1000,
   });
 
   if (!rl.allowed) {
-    return Response.json(
-      { ok: false, error: 'Rate limit exceeded (15 runs/minute). Please retry shortly.' },
-      { status: 429 }
-    );
+    return rl.response;
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ ok: false, error: 'Invalid JSON request body.' }, { status: 400 });
-  }
+  const parsed = await readBoundedJson(request, 131072);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const javaCode = body?.java_code;
   const stdin = typeof body?.stdin === 'string' ? body.stdin.slice(0, 4096) : '';
@@ -33,5 +27,5 @@ export async function POST(request) {
   }
 
   const result = await runJavaInSandbox(javaCode, { stdin });
-  return Response.json(result, { status: 200 });
+  return Response.json(result, { status: 200, headers: rl.headers });
 }

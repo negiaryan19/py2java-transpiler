@@ -1,5 +1,15 @@
 import { NextResponse } from 'next/server.js';
 
+const RATE_LIMIT_429_RESPONSE = {
+  description: 'Distributed rate limit exceeded; inspect Retry-After header for backoff seconds.',
+  headers: {
+    'Retry-After': {
+      description: 'Seconds to wait before retrying the request.',
+      schema: { type: 'integer', example: 30 },
+    },
+  },
+};
+
 /**
  * GET /api/v1/openapi.json
  * OpenAPI 3.1.0 Specification for J-Forge API Gateway
@@ -9,9 +19,9 @@ export async function GET() {
     openapi: '3.1.0',
     info: {
       title: 'J-Forge: Python to Java Transpiler & API Gateway',
-      version: '1.2.0',
+      version: '2.2.0',
       description:
-        'Production GenAI REST API Gateway transpiling Python 3.11 scripts into strongly typed Java 17/21 LTS OOP code with asynchronous HMAC-SHA256 webhooks and compiler diagnostics. Course BTIN337 CIA-P (20 Marks).',
+        'Production GenAI REST API Gateway transpiling Python 3 scripts into strongly typed Java 11/17/21 LTS OOP code with Neon-backed distributed rate limiting, Maven Central registry validation, sandboxed CPython/OpenJDK verification, and HMAC-SHA256 webhooks.',
       contact: {
         name: 'Aryan Negi',
         email: 'AryanX.mac@gmail.com',
@@ -41,6 +51,53 @@ export async function GET() {
           scheme: 'bearer',
           bearerFormat: 'Token',
           description: 'Authorization: Bearer <token>',
+        },
+      },
+      schemas: {
+        ValidationStatus: {
+          type: 'object',
+          properties: {
+            exported: { type: 'boolean' },
+            structurallyValidated: { type: 'boolean' },
+            compilationVerified: { type: 'boolean' },
+            testVerified: { type: 'boolean' },
+            tier: {
+              type: 'string',
+              enum: ['structurally_validated_export', 'exported_only'],
+            },
+            note: { type: 'string' },
+          },
+        },
+        DependencyReport: {
+          type: 'object',
+          properties: {
+            pythonPkg: { type: 'string' },
+            javaEquivalent: { type: 'string' },
+            statusKey: {
+              type: 'string',
+              enum: [
+                'known_mapping',
+                'suggested_alternative',
+                'registry_validated',
+                'build_verified',
+                'unsupported',
+                'manual_migration_required',
+              ],
+            },
+            validationStatusLabel: { type: 'string' },
+            registryValidated: { type: 'boolean' },
+            compileVerified: { type: 'boolean' },
+            latestMavenVersion: { type: ['string', 'null'] },
+            registryNote: { type: 'string' },
+          },
+        },
+        SelectionContext: {
+          type: 'object',
+          properties: {
+            externalVariables: { type: 'array', items: { type: 'string' } },
+            warnings: { type: 'array', items: { type: 'string' } },
+            enclosingImports: { type: 'array', items: { type: 'string' } },
+          },
         },
       },
     },
@@ -77,8 +134,8 @@ export async function GET() {
             },
             '400': { description: 'Malformed JSON or missing python_code' },
             '401': { description: 'Missing or invalid authentication credentials' },
-            '413': { description: 'Source payload exceeds 25000 character limit' },
-            '429': { description: 'Rate limit exceeded (60 req/min)' },
+            '413': { description: 'Request body or source payload exceeds size limit' },
+            '429': RATE_LIMIT_429_RESPONSE,
             '500': { description: 'Internal compilation or timeout exception' },
           },
         },
@@ -105,6 +162,8 @@ export async function GET() {
           responses: {
             '200': { description: 'Diagnostics successfully computed' },
             '401': { description: 'Unauthorized' },
+            '413': { description: 'Payload too large' },
+            '429': RATE_LIMIT_429_RESPONSE,
           },
         },
       },
@@ -207,13 +266,15 @@ export async function GET() {
             '200': { description: 'AST alignment pairs and normalized semantic nodes computed' },
             '400': { description: 'Missing required code inputs' },
             '401': { description: 'Unauthorized' },
+            '413': { description: 'Payload too large' },
+            '429': RATE_LIMIT_429_RESPONSE,
           },
         },
       },
       '/api/v1/analyze': {
         post: {
           summary: 'Python Compatibility, Dependency & Code Quality Scanner',
-          description: 'Deterministically inspects Python constructs, external packages, Java equivalents, and static AST node summaries.',
+          description: 'Deterministically inspects Python constructs, external packages (enriched via Maven Central metadata), Java equivalents, and static AST node summaries.',
           requestBody: {
             required: true,
             content: {
@@ -224,22 +285,24 @@ export async function GET() {
                   properties: {
                     python_code: { type: 'string' },
                     java_code: { type: 'string' },
+                    skip_registry: { type: 'boolean', default: false, description: 'Skip live Maven Central metadata enrichment' },
                   },
                 },
               },
             },
           },
           responses: {
-            '200': { description: 'Compatibility, dependencies, quality, and AST summary returned' },
+            '200': { description: 'Compatibility, registry-validated dependencies, quality, and AST summary returned' },
             '400': { description: 'Invalid payload' },
-            '429': { description: 'Rate limit exceeded (30/min)' },
+            '413': { description: 'Payload too large' },
+            '429': RATE_LIMIT_429_RESPONSE,
           },
         },
       },
       '/api/v1/verify': {
         post: {
           summary: 'Semantic Verification Engine (CPython vs OpenJDK 21)',
-          description: 'Compiles and executes Python 3.13 and OpenJDK 21 in isolated sandboxes and compares normalized stdout parity across stdin cases.',
+          description: 'Compiles and executes Python 3.13 and OpenJDK 21 in isolated sandboxes, reporting requestedJavaVersion, actualSandboxRuntime, and execution_failed separation.',
           requestBody: {
             required: true,
             content: {
@@ -250,6 +313,7 @@ export async function GET() {
                   properties: {
                     python_code: { type: 'string' },
                     java_code: { type: 'string' },
+                    java_version: { type: 'string', enum: ['11', '17', '21'], default: '21' },
                     stdin: { type: 'string' },
                     test_cases: { type: 'array', items: { type: 'object' } },
                   },
@@ -258,9 +322,10 @@ export async function GET() {
             },
           },
           responses: {
-            '200': { description: 'Verification report with stdout parity status returned' },
+            '200': { description: 'Verification report with requestedJavaVersion, actualSandboxRuntime, and stdout parity status returned' },
             '400': { description: 'Invalid code payload' },
-            '429': { description: 'Rate limit exceeded (12/min)' },
+            '413': { description: 'Payload too large' },
+            '429': RATE_LIMIT_429_RESPONSE,
           },
         },
       },
@@ -290,7 +355,8 @@ export async function GET() {
           responses: {
             '200': { description: 'Repaired Java source and verification outcome returned' },
             '400': { description: 'Invalid input' },
-            '429': { description: 'Rate limit exceeded (8/min)' },
+            '413': { description: 'Payload too large' },
+            '429': RATE_LIMIT_429_RESPONSE,
           },
         },
       },
@@ -313,8 +379,9 @@ export async function GET() {
             },
           },
           responses: {
-            '200': { description: 'CPython execution stdout/stderr/exitCode returned' },
-            '429': { description: 'Rate limit exceeded (15/min)' },
+            '200': { description: 'CPython 3.13 execution stdout/stderr/exitCode and timingType returned' },
+            '413': { description: 'Payload too large' },
+            '429': RATE_LIMIT_429_RESPONSE,
           },
         },
       },
@@ -337,14 +404,15 @@ export async function GET() {
             },
           },
           responses: {
-            '200': { description: 'OpenJDK compilation and execution result returned' },
-            '429': { description: 'Rate limit exceeded (15/min)' },
+            '200': { description: 'OpenJDK 21 compilation/execution result and timingType returned' },
+            '413': { description: 'Payload too large' },
+            '429': RATE_LIMIT_429_RESPONSE,
           },
         },
       },
       '/api/v1/intelligence': {
         post: {
-          summary: 'Contextual Code Intelligence (Review, Optimizer, Debugger, Javadoc, Q&A)',
+          summary: 'Contextual Code Intelligence (Review, Optimizer, Debugger, Javadoc, Selection Conversion, Q&A)',
           requestBody: {
             required: true,
             content: {
@@ -353,8 +421,12 @@ export async function GET() {
                   type: 'object',
                   required: ['action', 'python_code'],
                   properties: {
-                    action: { type: 'string' },
+                    action: {
+                      type: 'string',
+                      enum: ['review', 'optimize', 'find-bugs', 'generate-tests', 'javadoc', 'explain-conversion', 'convert-selection', 'qa'],
+                    },
                     python_code: { type: 'string' },
+                    selected_python: { type: 'string' },
                     java_code: { type: 'string' },
                     java_version: { type: 'string', default: '17' },
                     question: { type: 'string' },
@@ -364,16 +436,17 @@ export async function GET() {
             },
           },
           responses: {
-            '200': { description: 'Contextual analysis response returned' },
+            '200': { description: 'Contextual analysis or selection conversion (with selectionContext) returned' },
             '400': { description: 'Invalid action or payload' },
-            '429': { description: 'Rate limit exceeded (20/min)' },
+            '413': { description: 'Payload too large' },
+            '429': RATE_LIMIT_429_RESPONSE,
           },
         },
       },
       '/api/v1/projects/migrate': {
         post: {
           summary: 'Multi-File Python-to-Maven Project Migration Engine',
-          description: 'Sanitizes up to 15 relative file paths, maps internal imports and entrypoints, flags manual interventions, and outputs Maven pom.xml + Java source files.',
+          description: 'Sanitizes up to 15 relative file paths, detects circular imports and missing dependencies, and outputs Maven pom.xml, .github/workflows/ci.yml, and Java source files.',
           requestBody: {
             required: true,
             content: {
@@ -383,6 +456,8 @@ export async function GET() {
                   required: ['files'],
                   properties: {
                     java_version: { type: 'string', enum: ['11', '17', '21'], default: '21' },
+                    build_tool: { type: 'string', enum: ['maven', 'gradle'], default: 'maven' },
+                    skip_registry: { type: 'boolean', default: false },
                     files: {
                       type: 'array',
                       maxItems: 15,
@@ -401,9 +476,12 @@ export async function GET() {
             },
           },
           responses: {
-            '200': { description: 'Migration plan, module graph, pom.xml, and generated Java files returned' },
+            '200': {
+              description: 'Migration plan (circularDependencies, missingDependencies), validationStatus, pom.xml, .github/workflows/ci.yml, and generated Java files returned',
+            },
             '400': { description: 'Invalid path, traversal attempt, or oversized file count' },
-            '429': { description: 'Rate limit exceeded (10/min)' },
+            '413': { description: 'Payload too large' },
+            '429': RATE_LIMIT_429_RESPONSE,
           },
         },
       },

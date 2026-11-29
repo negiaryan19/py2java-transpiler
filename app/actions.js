@@ -3,7 +3,7 @@
 import { cookies, headers } from 'next/headers';
 import { transpilePythonToJava } from '../lib/gemini.js';
 import { dispatchWebhook, computeWebhookSignature } from '../lib/webhook.js';
-import { checkRateLimit } from '../lib/rate-limit.js';
+import { checkDistributedRateLimit } from '../lib/rate-limit.js';
 import { astCache } from '../lib/cache.js';
 import { healJavaCode } from '../lib/self-healing.js';
 import { metrics } from '../lib/metrics.js';
@@ -12,7 +12,7 @@ import { alignNodes } from '../lib/ast-aligner.js';
 import { explainPythonToJava } from '../lib/explain.js';
 import {
   SESSION_COOKIE_NAME,
-  consumeUserGeminiQuota,
+  consumeSharedUserGeminiQuota,
   verifySessionToken,
 } from '../lib/session.js';
 import {
@@ -39,17 +39,14 @@ const STATIC_DEMO_SAMPLE_PAYLOAD = {
 const MAX_UI_GEMINI_CALLS_PER_HOUR = 100;
 const UI_BUDGET_WINDOW_MS = 60 * 60 * 1000;
 
-function consumeServerGeminiUiBudget() {
-  const now = Date.now();
-  const store = globalThis.__jforgeUiGeminiBudget || { count: 0, windowStart: now };
-  if (now - store.windowStart >= UI_BUDGET_WINDOW_MS) {
-    store.count = 1;
-    store.windowStart = now;
-  } else {
-    store.count += 1;
-  }
-  globalThis.__jforgeUiGeminiBudget = store;
-  return store.count <= MAX_UI_GEMINI_CALLS_PER_HOUR;
+async function consumeSharedServerGeminiUiBudget() {
+  const rl = await checkDistributedRateLimit(null, {
+    clientId: 'global',
+    keyPrefix: 'ui_gemini_hr:',
+    limit: MAX_UI_GEMINI_CALLS_PER_HOUR,
+    windowMs: UI_BUDGET_WINDOW_MS,
+  });
+  return rl.allowed;
 }
 
 function sanitizeClientGeminiKey(raw) {
@@ -131,20 +128,15 @@ async function requireAuthenticatedActionSession() {
  */
 const MAX_GUEST_FREE_CONVERSIONS = 3;
 
-function consumeGuestTrialQuota(clientId) {
-  const now = Date.now();
-  const store = globalThis.__jforgeGuestTrials || new Map();
-  globalThis.__jforgeGuestTrials = store;
-  const entry = store.get(clientId);
-  if (!entry || now - entry.windowStart >= 24 * 60 * 60 * 1000) {
-    store.set(clientId, { windowStart: now, count: 1 });
-    return { allowed: true, remaining: MAX_GUEST_FREE_CONVERSIONS - 1 };
-  }
-  if (entry.count >= MAX_GUEST_FREE_CONVERSIONS) {
-    return { allowed: false, remaining: 0 };
-  }
-  entry.count += 1;
-  return { allowed: true, remaining: MAX_GUEST_FREE_CONVERSIONS - entry.count };
+async function consumeGuestTrialQuota(clientId) {
+  const rl = await checkDistributedRateLimit(null, {
+    clientId: String(clientId || 'anonymous'),
+    keyPrefix: 'guest_trial:',
+    limit: MAX_GUEST_FREE_CONVERSIONS,
+    windowMs: 24 * 60 * 60 * 1000,
+  });
+  const remaining = Number(rl.headers?.['X-RateLimit-Remaining'] ?? 0);
+  return { allowed: rl.allowed, remaining };
 }
 
 export async function studioTranspileAction({
@@ -168,7 +160,7 @@ export async function studioTranspileAction({
       metrics.incTranspile(403);
       return authCtx.authError;
     }
-    const trial = consumeGuestTrialQuota(authCtx.clientId);
+    const trial = await consumeGuestTrialQuota(authCtx.clientId);
     if (!trial.allowed) {
       metrics.incTranspile(401);
       return {
@@ -182,7 +174,7 @@ export async function studioTranspileAction({
     guestRemaining = trial.remaining;
   }
 
-  const rateLimit = checkRateLimit(null, {
+  const rateLimit = await checkDistributedRateLimit(null, {
     clientId: userBucketId,
     keyPrefix: 'ui_transpile:',
     limit: 15,
@@ -194,7 +186,8 @@ export async function studioTranspileAction({
     return {
       ok: false,
       status: 429,
-      error: `Rate limit exceeded${session?.email ? ` for ${session.email}` : ''} (15 requests/minute). Please retry shortly.`,
+      retryAfterSeconds: rateLimit.resetSeconds,
+      error: `Rate limit exceeded${session?.email ? ` for ${session.email}` : ''} (15 requests/minute). Please retry after ${rateLimit.resetSeconds || 60}s.`,
     };
   }
 
@@ -256,8 +249,8 @@ export async function studioTranspileAction({
       metrics.incCacheHit();
     } else {
       metrics.incCacheMiss();
-      const userQuotaOk = safeOverrideKey ? true : consumeUserGeminiQuota(session?.sub || userBucketId).allowed;
-      const skipServerKey = !safeOverrideKey && (!userQuotaOk || !consumeServerGeminiUiBudget());
+      const userQuotaOk = safeOverrideKey ? true : (await consumeSharedUserGeminiQuota(session?.sub || userBucketId)).allowed;
+      const skipServerKey = !safeOverrideKey && (!userQuotaOk || !(await consumeSharedServerGeminiUiBudget()));
 
       const transpiled = await transpilePythonToJava(
         effectivePython,
@@ -380,7 +373,7 @@ export async function studioExplainAction({ pythonCode, javaVersion = '17' } = {
   if (authError) {
     return authError;
   }
-  const rateLimit = checkRateLimit(null, {
+  const rateLimit = await checkDistributedRateLimit(null, {
     clientId: userBucketId,
     keyPrefix: 'ui_explain:',
     limit: 20,
@@ -390,6 +383,7 @@ export async function studioExplainAction({ pythonCode, javaVersion = '17' } = {
     return {
       ok: false,
       status: 429,
+      retryAfterSeconds: rateLimit.resetSeconds,
       error: 'Explanation rate limit exceeded for your account. Please retry shortly.',
     };
   }
@@ -405,7 +399,7 @@ export async function studioExplainAction({ pythonCode, javaVersion = '17' } = {
   }
 
   try {
-    const skipServerKey = !consumeUserGeminiQuota(session.sub).allowed || !consumeServerGeminiUiBudget();
+    const skipServerKey = !(await consumeSharedUserGeminiQuota(session.sub)).allowed || !(await consumeSharedServerGeminiUiBudget());
     const data = await explainPythonToJava(pythonCode, versionCheck.value, { skipServerKey });
     return { ok: true, status: 200, data };
   } catch {
@@ -422,7 +416,7 @@ export async function studioAstDiffAction({ pythonCode } = {}) {
   if (authError) {
     return authError;
   }
-  const rateLimit = checkRateLimit(null, {
+  const rateLimit = await checkDistributedRateLimit(null, {
     clientId: userBucketId,
     keyPrefix: 'ui_ast:',
     limit: 20,
@@ -432,6 +426,7 @@ export async function studioAstDiffAction({ pythonCode } = {}) {
     return {
       ok: false,
       status: 429,
+      retryAfterSeconds: rateLimit.resetSeconds,
       error: 'AST analysis rate limit exceeded for your account. Please retry shortly.',
     };
   }
@@ -447,7 +442,7 @@ export async function studioAstDiffAction({ pythonCode } = {}) {
 
     let javaCode = cachedHit?.javaCode || '';
     if (!javaCode) {
-      const skipServerKey = !consumeUserGeminiQuota(session.sub).allowed || !consumeServerGeminiUiBudget();
+      const skipServerKey = !(await consumeSharedUserGeminiQuota(session.sub)).allowed || !(await consumeSharedServerGeminiUiBudget());
       const transpiled = await transpilePythonToJava(pythonCode, 'Java 17 LTS', null, { skipServerKey });
       const healed = await healJavaCode({
         javaCode: transpiled.javaCode,
@@ -510,14 +505,14 @@ export async function studioDispatchWebhookAction({
   if (authError) {
     return authError;
   }
-  const rateLimit = checkRateLimit(null, {
+  const rateLimit = await checkDistributedRateLimit(null, {
     clientId: userBucketId,
     keyPrefix: 'ui_webhook:',
     limit: 15,
     windowMs: 60 * 1000,
   });
   if (!rateLimit.allowed) {
-    return { ok: false, status: 429, error: 'Webhook test rate limit exceeded.' };
+    return { ok: false, status: 429, retryAfterSeconds: rateLimit.resetSeconds, error: 'Webhook test rate limit exceeded.' };
   }
 
   const rawTarget = (typeof webhookUrl === 'string' && webhookUrl.trim()) || '/api/v1/webhook-demo';

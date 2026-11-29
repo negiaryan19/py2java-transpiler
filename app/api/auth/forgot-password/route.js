@@ -1,26 +1,23 @@
-import { checkRateLimit } from '../../../../lib/rate-limit.js';
+import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 import { isDatabaseConfigured, createPasswordResetCode, resetPasswordWithCode } from '../../../../lib/db.js';
 
 export async function POST(request) {
-  const rl = checkRateLimit(request, {
+  const rl = await checkDistributedRateLimit(request, {
     keyPrefix: 'forgot_pw:',
     limit: 5,
     windowMs: 15 * 60 * 1000,
   });
   if (!rl.allowed) {
-    return Response.json({ ok: false, error: 'Too many requests. Please try again later.' }, { status: 429 });
+    return rl.response;
   }
 
   if (!(await isDatabaseConfigured())) {
     return Response.json({ ok: false, error: 'Database is not configured.' }, { status: 503 });
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ ok: false, error: 'Invalid JSON request body.' }, { status: 400 });
-  }
+  const parsed = await readBoundedJson(request, 16384);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const action = body?.action || 'request';
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -42,19 +39,24 @@ export async function POST(request) {
 
     const res = await createPasswordResetCode(email);
     if (res.found) {
-      await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: process.env.RESEND_FROM_EMAIL || 'J-Forge <onboarding@resend.dev>',
-          to: [email],
-          subject: 'J-Forge Password Reset Code',
-          text: `Your J-Forge password reset code is: ${res.code}\n\nThis code expires in 15 minutes.`,
-        }),
-      });
+      try {
+        await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: process.env.RESEND_FROM_EMAIL || 'J-Forge <onboarding@resend.dev>',
+            to: [email],
+            subject: 'J-Forge Password Reset Code',
+            text: `Your J-Forge password reset code is: ${res.code}\n\nThis code expires in 15 minutes and can only be used once.`,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+      } catch {
+        // Never leak account existence or internal mail delivery error details
+      }
     }
     return Response.json(
       { ok: true, message: 'If an account exists for that email, a 6-digit reset code has been sent.' },

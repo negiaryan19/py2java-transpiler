@@ -1,29 +1,23 @@
-import { checkRateLimit } from '../../../../lib/rate-limit.js';
+import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 import { validateCodePayload, MAX_CODE_CHARS, normalizeJavaVersion } from '../../../../lib/security.js';
 import { repairWithJavacLoop } from '../../../../lib/compiler-repair.js';
 
 export const maxDuration = 30;
 
 export async function POST(request) {
-  const rl = checkRateLimit(request, {
+  const rl = await checkDistributedRateLimit(request, {
     keyPrefix: 'repair_javac:',
     limit: 8,
     windowMs: 60 * 1000,
   });
 
   if (!rl.allowed) {
-    return Response.json(
-      { ok: false, error: 'Rate limit exceeded (8 repairs/minute). Please retry shortly.' },
-      { status: 429 }
-    );
+    return rl.response;
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ ok: false, error: 'Invalid JSON request body.' }, { status: 400 });
-  }
+  const parsed = await readBoundedJson(request, 131072);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
 
   const pyVal = validateCodePayload(body?.python_code, 'python_code', MAX_CODE_CHARS);
   if (!pyVal.valid) {
@@ -49,5 +43,5 @@ export async function POST(request) {
     maxIterations: 3,
   });
 
-  return Response.json(result, { status: 200 });
+  return Response.json(result, { status: 200, headers: rl.headers });
 }
