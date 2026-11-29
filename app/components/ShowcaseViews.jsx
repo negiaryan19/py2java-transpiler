@@ -115,10 +115,10 @@ export function LandingHeroView({
           <div className="px-4 py-2.5 t-border-t flex flex-wrap items-center justify-between gap-2 text-xs font-mono" style={{ backgroundColor: 'var(--bg-subtle)' }}>
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 inline-flex items-center gap-1.5 text-[11px]">
-                <CheckCircle2 className="w-3.5 h-3.5" /> OpenJDK 21 Compilation Verified
+                <CheckCircle2 className="w-3.5 h-3.5" /> Compilation evidence appears after a run
               </span>
               <span className="px-2.5 py-1 rounded-md border border-sky-500/30 bg-sky-500/10 text-sky-400 inline-flex items-center gap-1.5 text-[11px]">
-                <ShieldCheck className="w-3.5 h-3.5" /> CPython vs JVM Output Parity
+                <ShieldCheck className="w-3.5 h-3.5" /> Compare outputs with executed test cases
               </span>
             </div>
             <button onClick={onStartConverting} className="t-btn-primary px-4 py-1.5 inline-flex items-center gap-1.5 cursor-pointer">
@@ -133,10 +133,10 @@ export function LandingHeroView({
           {[
             { step: 'Stage 1', title: 'Python AST', desc: 'Compatibility & types', icon: Layers },
             { step: 'Stage 2', title: 'AI Engine', desc: 'Mode-guided synthesis', icon: Cpu },
-            { step: 'Stage 3', title: 'OpenJDK javac', desc: 'Real byte-code check', icon: Terminal },
-            { step: 'Stage 4', title: 'Sandbox Run', desc: 'Isolated CPython & JVM', icon: Play },
-            { step: 'Stage 5', title: 'Verification', desc: 'Multi-case output diff', icon: FlaskConical },
-            { step: 'Stage 6', title: 'Auto-Repair', desc: 'Up to 3 javac fixes', icon: Wrench },
+            { step: 'Stage 3', title: 'Java compilation', desc: 'Compiler diagnostics when available', icon: Terminal },
+            { step: 'Stage 4', title: 'Execution', desc: 'Run results depend on configured sandbox', icon: Play },
+            { step: 'Stage 5', title: 'Verification', desc: 'Evidence from supplied test cases', icon: FlaskConical },
+            { step: 'Stage 6', title: 'Auto-repair', desc: 'Bounded repair attempts when enabled', icon: Wrench },
           ].map((st) => {
             const Icon = st.icon;
             return (

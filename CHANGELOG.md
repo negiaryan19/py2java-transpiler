@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — P0 security and readiness hardening
+
+### Fixed
+- Server actions enforce authorization and conversion cache keys are scoped to a user or anonymous guest identity.
+- Password reset, API-key, session, and webhook configuration reject missing, short, and placeholder secrets.
+- Webhook delivery reports no longer expose server-derived HMAC signatures. Timestamp-bound delivery validation rejects stale signatures and duplicate IDs within a process.
+- Outbound webhook delivery blocks unsafe schemes, private/reserved destinations, redirects, and DNS-rebinding through validated-address pinning.
+- Health output reports a configured AI provider as `CONFIGURED`, not as a live connection.
+
+### Verification
+- Latest local P0 verification: 120 passing tests, ESLint passing, and webpack production build passing.
+- Eight GitHub CI quality gates passed for the merged P0 pull requests.
+
+### Known limitation
+- Webhook replay state is process-local. Shared durable storage is required before describing replay prevention as distributed production-grade protection.
+
 ## V2.0.0 (2026-11-27)
 
 ### Added
