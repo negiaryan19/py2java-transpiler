@@ -122,10 +122,14 @@ cp .env.example .env.local
 ```
 Fill in your credentials:
 ```env
-GEMINI_API_KEY="AIzaSy_YOUR_GOOGLE_AI_STUDIO_KEY"
-APP_API_KEY="YOUR_GENERATED_APP_API_KEY"
-WEBHOOK_SECRET="YOUR_GENERATED_WEBHOOK_SECRET"
+GEMINI_API_KEY="your_google_ai_studio_key"
+APP_API_KEY="a_random_api_key_at_least_16_characters_long"
+WEBHOOK_SECRET="a_random_webhook_secret_at_least_16_chars"
 DEFAULT_WEBHOOK_URL="https://webhook.site/your-uuid-here"
+AUTH_SECRET="a_random_session_secret_at_least_16_chars"
+# Optional password-reset email delivery:
+RESEND_API_KEY="your_resend_key"
+RESEND_FROM_EMAIL="J-Forge <onboarding@resend.dev>"
 ```
 
 ### Step 3: Run the Development Server

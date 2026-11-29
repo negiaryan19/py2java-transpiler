@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { checkRateLimit } from '../lib/rate-limit.js';
-import { maskSecret, generateSecureSecret, getSecurityAudit } from '../lib/env.js';
+import { maskSecret, generateSecureSecret, getSecurityAudit, readConfiguredSecret } from '../lib/env.js';
 import { deliverWithPinnedDns } from '../lib/webhook.js';
 import { GET as healthGet } from '../app/api/v1/health/route.js';
 import { GET as openapiGet } from '../app/api/v1/openapi.json/route.js';
@@ -31,6 +31,17 @@ test('Security Guard: generateSecureSecret generates high-entropy random keys', 
   assert.equal(key1.length, 48);
   assert.equal(key2.length, 48);
   assert.notEqual(key1, key2);
+});
+
+test('Security Guard: placeholder environment secrets are treated as unconfigured', () => {
+  const previous = process.env.APP_API_KEY;
+  process.env.APP_API_KEY = 'REPLACE_WITH_A_RANDOM_API_KEY';
+  try {
+    assert.equal(readConfiguredSecret('APP_API_KEY', { minLength: 16 }), null);
+  } finally {
+    if (previous === undefined) delete process.env.APP_API_KEY;
+    else process.env.APP_API_KEY = previous;
+  }
 });
 
 test('Security Guard: getSecurityAudit reports timing-safe and active protections', () => {
