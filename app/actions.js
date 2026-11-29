@@ -5,6 +5,10 @@ import { transpilePythonToJava } from '../lib/gemini.js';
 import { dispatchWebhook, computeWebhookSignature } from '../lib/webhook.js';
 import { checkDistributedRateLimit } from '../lib/rate-limit.js';
 import { astCache } from '../lib/cache.js';
+import {
+  buildScopedTranspilationCacheKey,
+  getTranspilationAccessPolicy,
+} from '../lib/server-action-security.js';
 import { healJavaCode } from '../lib/self-healing.js';
 import { metrics } from '../lib/metrics.js';
 import { parsePython, parseJava } from '../lib/ast-parser.js';
@@ -47,13 +51,6 @@ async function consumeSharedServerGeminiUiBudget() {
     windowMs: UI_BUDGET_WINDOW_MS,
   });
   return rl.allowed;
-}
-
-function sanitizeClientGeminiKey(raw) {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 120 || !/^[\x21-\x7E]+$/.test(trimmed)) return null;
-  return trimmed;
 }
 
 async function getServerActionClientContext() {
@@ -154,6 +151,7 @@ export async function studioTranspileAction({
   const authCtx = await requireAuthenticatedActionSession();
   let { origin, session, userBucketId } = authCtx;
   let guestRemaining = null;
+  let isGuest = false;
 
   if (authCtx.authError) {
     if (authCtx.authError.status === 403) {
@@ -172,6 +170,7 @@ export async function studioTranspileAction({
     }
     userBucketId = `guest:${authCtx.clientId}`;
     guestRemaining = trial.remaining;
+    isGuest = true;
   }
 
   const rateLimit = await checkDistributedRateLimit(null, {
@@ -211,7 +210,11 @@ export async function studioTranspileAction({
     };
   }
   const safeJavaVersion = versionCheck.value;
-  const safeOverrideKey = sanitizeClientGeminiKey(clientGeminiKey);
+  const accessPolicy = getTranspilationAccessPolicy({
+    authenticated: !isGuest,
+    clientGeminiKey,
+    serverGeminiKey: process.env.GEMINI_API_KEY,
+  });
   const safeInstructions = typeof additionalInstructions === 'string'
     ? additionalInstructions.trim().slice(0, 300)
     : '';
@@ -229,8 +232,13 @@ export async function studioTranspileAction({
     ? `# Additional Instructions: ${safeInstructions}\n${pythonCode}`
     : pythonCode;
   // Ignore cache bypass for anonymous callers using server GEMINI_API_KEY
-  const effectiveBypassCache = Boolean(bypassCache && safeOverrideKey);
-  const cacheKey = astCache.computeKey(`${cfgTag}\n${effectivePython}`, safeJavaVersion);
+  const effectiveBypassCache = Boolean(bypassCache && accessPolicy.clientGeminiKey);
+  const cacheKey = buildScopedTranspilationCacheKey({
+    scope: userBucketId,
+    configTag: cfgTag,
+    pythonCode: effectivePython,
+    javaVersion: safeJavaVersion,
+  });
   const cachedHit = !effectiveBypassCache ? astCache.get(cacheKey) : null;
 
   try {
@@ -249,13 +257,17 @@ export async function studioTranspileAction({
       metrics.incCacheHit();
     } else {
       metrics.incCacheMiss();
-      const userQuotaOk = safeOverrideKey ? true : (await consumeSharedUserGeminiQuota(session?.sub || userBucketId)).allowed;
-      const skipServerKey = !safeOverrideKey && (!userQuotaOk || !(await consumeSharedServerGeminiUiBudget()));
+      const userQuotaOk = accessPolicy.clientGeminiKey
+        ? true
+        : !isGuest && (await consumeSharedUserGeminiQuota(session?.sub || userBucketId)).allowed;
+      const skipServerKey =
+        accessPolicy.forceDeterministic ||
+        (!accessPolicy.clientGeminiKey && (!userQuotaOk || !(await consumeSharedServerGeminiUiBudget())));
 
       const transpiled = await transpilePythonToJava(
         effectivePython,
         `Java ${safeJavaVersion} LTS`,
-        safeOverrideKey,
+        accessPolicy.clientGeminiKey,
         {
           skipServerKey,
           conversionMode: safeMode,
@@ -267,7 +279,7 @@ export async function studioTranspileAction({
       const healed = await healJavaCode({
         javaCode: transpiled.javaCode,
         pythonCode,
-        apiKey: safeOverrideKey || (skipServerKey ? '' : process.env.GEMINI_API_KEY),
+        apiKey: accessPolicy.clientGeminiKey || (skipServerKey ? '' : accessPolicy.serverGeminiKey),
         targetVersion: `Java ${safeJavaVersion} LTS`,
       });
 
