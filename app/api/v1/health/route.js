@@ -30,7 +30,7 @@ export async function GET() {
         preferred_model: 'gemini-2.5-flash',
         api_version: 'v1beta',
         fallback: 'Deterministic AST Synthesizer',
-        status: security.gemini_key_configured ? 'CONNECTED_AND_ACTIVE' : 'FALLBACK_ACTIVE',
+        status: security.gemini_key_configured ? 'CONFIGURED' : 'FALLBACK_AVAILABLE',
       },
       ast_semantic_cache: cacheStats,
       self_healing_pipeline: {
