@@ -59,9 +59,26 @@ export async function POST(request) {
   }
 
   const hasExplicitSecret = typeof secret === 'string' && secret.trim().length > 0;
+  const sigStr = String(signature).trim();
+  const timestampMatch = sigStr.match(/(?:^|,)t=(\d+)(?:,|$)/i);
+  const v1Match = sigStr.match(/(?:^|,)v1=([a-f0-9]+)/i);
+  const timestampSeconds = timestampMatch ? Number(timestampMatch[1]) : undefined;
+
+  if (v1Match && (!Number.isSafeInteger(timestampSeconds) || Math.abs(Math.floor(Date.now() / 1000) - timestampSeconds) > 300)) {
+    return NextResponse.json(
+      {
+        status: 'error',
+        http_code: 401,
+        error: 'Unauthorized',
+        message: 'Timestamped webhook signature is outside the allowed delivery window.',
+      },
+      { status: 401 }
+    );
+  }
+
   let expectedSignature;
   try {
-    expectedSignature = computeWebhookSignature(payload, hasExplicitSecret ? secret : undefined);
+    expectedSignature = computeWebhookSignature(payload, hasExplicitSecret ? secret : undefined, timestampSeconds);
   } catch {
     return NextResponse.json(
       {
@@ -74,8 +91,6 @@ export async function POST(request) {
     );
   }
 
-  const sigStr = String(signature).trim();
-  const v1Match = sigStr.match(/(?:^|,)v1=([a-f0-9]+)/i);
   const cleanSignature = (v1Match ? v1Match[1] : sigStr.replace(/^sha256=/i, '')).trim().toLowerCase();
   const cleanBuf = Buffer.from(cleanSignature, 'utf8');
   const expectedBuf = Buffer.from(expectedSignature, 'utf8');

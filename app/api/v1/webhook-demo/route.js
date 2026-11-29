@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server.js';
 import { checkRateLimit } from '../../../../lib/rate-limit.js';
 import { MAX_CODE_CHARS } from '../../../../lib/security.js';
+import { verifyWebhookDelivery } from '../../../../lib/webhook.js';
 
 /**
  * POST /api/v1/webhook-demo
@@ -15,8 +16,8 @@ export async function POST(request) {
   }
 
   try {
-    const payload = await request.json();
-    if (JSON.stringify(payload || {}).length > MAX_CODE_CHARS * 2) {
+    const rawBody = await request.text();
+    if (rawBody.length > MAX_CODE_CHARS * 2) {
       return NextResponse.json(
         {
           received: false,
@@ -27,19 +28,35 @@ export async function POST(request) {
         { status: 413 }
       );
     }
+    const payload = JSON.parse(rawBody);
     const eventType = request.headers.get('x-event-type') || payload.event || 'code.conversion.completed';
-    const deliveryId = request.headers.get('x-jforge-delivery') || payload.id || 'wh_test';
-    const signature = request.headers.get('x-jforge-signature') || 'unsigned';
+    const deliveryId = request.headers.get('x-jforge-delivery') || payload.id;
+    const signature = request.headers.get('x-jforge-signature');
+    const verification = verifyWebhookDelivery({
+      body: rawBody,
+      signatureHeader: signature,
+      deliveryId,
+    });
+    if (!verification.valid) {
+      return NextResponse.json(
+        {
+          received: false,
+          http_code: verification.statusCode,
+          status: 'error',
+          error: verification.error,
+        },
+        { status: verification.statusCode }
+      );
+    }
 
     return NextResponse.json(
       {
         received: true,
         http_code: 200,
         status: 'acknowledged',
-        message: 'Mock webhook event received and verified successfully.',
+        message: 'Webhook signature and delivery freshness verified.',
         delivery_id: deliveryId,
         event_type: eventType,
-        signature,
         timestamp: new Date().toISOString(),
         echo_payload: payload,
       },

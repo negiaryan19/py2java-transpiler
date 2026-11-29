@@ -2,9 +2,13 @@
 
 import { cookies, headers } from 'next/headers';
 import { transpilePythonToJava } from '../lib/gemini.js';
-import { dispatchWebhook, computeWebhookSignature } from '../lib/webhook.js';
+import { createPublicWebhookDeliveryReport, dispatchWebhook } from '../lib/webhook.js';
 import { checkDistributedRateLimit } from '../lib/rate-limit.js';
 import { astCache } from '../lib/cache.js';
+import {
+  buildScopedTranspilationCacheKey,
+  getTranspilationAccessPolicy,
+} from '../lib/server-action-security.js';
 import { healJavaCode } from '../lib/self-healing.js';
 import { metrics } from '../lib/metrics.js';
 import { parsePython, parseJava } from '../lib/ast-parser.js';
@@ -22,20 +26,6 @@ import {
   validateCodePayload,
 } from '../lib/security.js';
 
-const STATIC_DEMO_SAMPLE_PAYLOAD = {
-  id: 'wh_ciap_init99',
-  event: 'code.conversion.completed',
-  status: 'delivered',
-  created_at: '2026-11-15T10:30:00.000Z',
-  data: {
-    source_language: 'python',
-    target_language: 'java',
-    execution_time_ms: 38,
-    python_lines: 27,
-    java_preview: 'package com.jforge.ciap;\n\npublic class Solution {\n    public static class BankAccount {\n// ...',
-  },
-};
-
 const MAX_UI_GEMINI_CALLS_PER_HOUR = 100;
 const UI_BUDGET_WINDOW_MS = 60 * 60 * 1000;
 
@@ -47,13 +37,6 @@ async function consumeSharedServerGeminiUiBudget() {
     windowMs: UI_BUDGET_WINDOW_MS,
   });
   return rl.allowed;
-}
-
-function sanitizeClientGeminiKey(raw) {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 120 || !/^[\x21-\x7E]+$/.test(trimmed)) return null;
-  return trimmed;
 }
 
 async function getServerActionClientContext() {
@@ -154,6 +137,7 @@ export async function studioTranspileAction({
   const authCtx = await requireAuthenticatedActionSession();
   let { origin, session, userBucketId } = authCtx;
   let guestRemaining = null;
+  let isGuest = false;
 
   if (authCtx.authError) {
     if (authCtx.authError.status === 403) {
@@ -172,6 +156,7 @@ export async function studioTranspileAction({
     }
     userBucketId = `guest:${authCtx.clientId}`;
     guestRemaining = trial.remaining;
+    isGuest = true;
   }
 
   const rateLimit = await checkDistributedRateLimit(null, {
@@ -211,7 +196,11 @@ export async function studioTranspileAction({
     };
   }
   const safeJavaVersion = versionCheck.value;
-  const safeOverrideKey = sanitizeClientGeminiKey(clientGeminiKey);
+  const accessPolicy = getTranspilationAccessPolicy({
+    authenticated: !isGuest,
+    clientGeminiKey,
+    serverGeminiKey: process.env.GEMINI_API_KEY,
+  });
   const safeInstructions = typeof additionalInstructions === 'string'
     ? additionalInstructions.trim().slice(0, 300)
     : '';
@@ -229,8 +218,13 @@ export async function studioTranspileAction({
     ? `# Additional Instructions: ${safeInstructions}\n${pythonCode}`
     : pythonCode;
   // Ignore cache bypass for anonymous callers using server GEMINI_API_KEY
-  const effectiveBypassCache = Boolean(bypassCache && safeOverrideKey);
-  const cacheKey = astCache.computeKey(`${cfgTag}\n${effectivePython}`, safeJavaVersion);
+  const effectiveBypassCache = Boolean(bypassCache && accessPolicy.clientGeminiKey);
+  const cacheKey = buildScopedTranspilationCacheKey({
+    scope: userBucketId,
+    configTag: cfgTag,
+    pythonCode: effectivePython,
+    javaVersion: safeJavaVersion,
+  });
   const cachedHit = !effectiveBypassCache ? astCache.get(cacheKey) : null;
 
   try {
@@ -249,13 +243,17 @@ export async function studioTranspileAction({
       metrics.incCacheHit();
     } else {
       metrics.incCacheMiss();
-      const userQuotaOk = safeOverrideKey ? true : (await consumeSharedUserGeminiQuota(session?.sub || userBucketId)).allowed;
-      const skipServerKey = !safeOverrideKey && (!userQuotaOk || !(await consumeSharedServerGeminiUiBudget()));
+      const userQuotaOk = accessPolicy.clientGeminiKey
+        ? true
+        : !isGuest && (await consumeSharedUserGeminiQuota(session?.sub || userBucketId)).allowed;
+      const skipServerKey =
+        accessPolicy.forceDeterministic ||
+        (!accessPolicy.clientGeminiKey && (!userQuotaOk || !(await consumeSharedServerGeminiUiBudget())));
 
       const transpiled = await transpilePythonToJava(
         effectivePython,
         `Java ${safeJavaVersion} LTS`,
-        safeOverrideKey,
+        accessPolicy.clientGeminiKey,
         {
           skipServerKey,
           conversionMode: safeMode,
@@ -267,7 +265,7 @@ export async function studioTranspileAction({
       const healed = await healJavaCode({
         javaCode: transpiled.javaCode,
         pythonCode,
-        apiKey: safeOverrideKey || (skipServerKey ? '' : process.env.GEMINI_API_KEY),
+        apiKey: accessPolicy.clientGeminiKey || (skipServerKey ? '' : accessPolicy.serverGeminiKey),
         targetVersion: `Java ${safeJavaVersion} LTS`,
       });
 
@@ -317,17 +315,7 @@ export async function studioTranspileAction({
       });
       if (report) {
         metrics.incWebhookDispatch(report.ok);
-        webhookDelivery = {
-          dispatched: report.dispatched,
-          target_url: report.targetUrl,
-          delivery_id: report.deliveryId,
-          status_code: report.statusCode,
-          ok: report.ok,
-          signature: report.signature,
-          headers: report.headers,
-          payload: report.payload,
-          ...(report.error ? { error: report.error } : {}),
-        };
+        webhookDelivery = createPublicWebhookDeliveryReport(report);
       }
     }
 
@@ -490,8 +478,8 @@ export async function studioAstDiffAction({ pythonCode } = {}) {
 }
 
 /**
- * Webhook Inspector Server Action: dispatches an SSRF-checked & HMAC-signed webhook
- * using server WEBHOOK_SECRET (or an optional user-provided test secret).
+ * Webhook Inspector Server Action: dispatches an SSRF-checked & HMAC-signed webhook.
+ * Signature material is returned only for an explicitly supplied test secret.
  */
 export async function studioDispatchWebhookAction({
   webhookUrl = '/api/v1/webhook-demo',
@@ -550,7 +538,7 @@ export async function studioDispatchWebhookAction({
       eventType: report?.headers?.['X-Event-Type'] || eventType,
       timestamp: report?.timestamp || new Date().toISOString(),
       targetUrl: rawTarget,
-      headers: report?.headers || {
+      headers: createPublicWebhookDeliveryReport(report, { includeSignature: Boolean(safeCustomSecret) })?.headers || {
         'Content-Type': 'application/json',
         'X-Event-Type': eventType,
       },
@@ -559,26 +547,3 @@ export async function studioDispatchWebhookAction({
   };
 }
 
-/**
- * Signs ONLY the constant fixed UI preview sample payload on mount so
- * Webhook Inspector can demonstrate real /api/v1/webhook-verify checks
- * without embedding WEBHOOK_SECRET or creating an arbitrary signing oracle.
- */
-export async function studioGetSampleSignatureAction() {
-  const { authError } = await requireAuthenticatedActionSession();
-  if (authError) {
-    return { ok: false, status: authError.status, headers: {} };
-  }
-  try {
-    const hmacHex = computeWebhookSignature(STATIC_DEMO_SAMPLE_PAYLOAD);
-    return {
-      ok: true,
-      headers: {
-        'X-Signature-SHA256': `sha256=${hmacHex}`,
-        'X-JForge-Signature': `t=1763193000,v1=${hmacHex}`,
-      },
-    };
-  } catch {
-    return { ok: false, headers: {} };
-  }
-}

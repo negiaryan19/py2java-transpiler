@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server.js';
 import { validateApiKey } from '../../../../lib/auth.js';
 import { transpilePythonToJava } from '../../../../lib/gemini.js';
-import { dispatchWebhook } from '../../../../lib/webhook.js';
+import { createPublicWebhookDeliveryReport, dispatchWebhook } from '../../../../lib/webhook.js';
 import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 import { astCache } from '../../../../lib/cache.js';
 import { healJavaCode } from '../../../../lib/self-healing.js';
@@ -232,23 +232,11 @@ export async function POST(request) {
           execution_time_ms: executionTimeMs,
           java_code: javaCode,
         },
-        webhook_delivery: webhookReport
-          ? {
-              dispatched: webhookReport.dispatched,
-              target_url: webhookReport.targetUrl,
-              delivery_id: webhookReport.deliveryId,
-              status_code: webhookReport.statusCode,
-              ok: webhookReport.ok,
-              signature: webhookReport.signature,
-              headers: webhookReport.headers,
-              payload: webhookReport.payload,
-              ...(webhookReport.error ? { error: webhookReport.error } : {}),
-            }
-          : {
-              dispatched: false,
-              target_url: null,
-              status_code: null,
-            },
+        webhook_delivery: createPublicWebhookDeliveryReport(webhookReport) || {
+          dispatched: false,
+          target_url: null,
+          status_code: null,
+        },
       },
       {
         status: 200,

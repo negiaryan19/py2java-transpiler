@@ -25,7 +25,6 @@ import {
 import {
   studioTranspileAction,
   studioDispatchWebhookAction,
-  studioGetSampleSignatureAction,
 } from './actions.js';
 import { evaluatePythonStdout } from '../lib/stdout-eval';
 import { generateJUnitTestSuite } from '../lib/junit-generator';
@@ -53,8 +52,6 @@ const INITIAL_SAMPLE_WEBHOOK = {
     'User-Agent': 'JForge-Webhook-Dispatcher/1.0',
     'X-Event-Type': 'code.conversion.completed',
     'X-JForge-Delivery': 'wh_ciap_init99',
-    'X-Signature-SHA256': '',
-    'X-JForge-Signature': '',
   },
   payload: {
     id: 'wh_ciap_init99',
@@ -417,18 +414,6 @@ export default function JForgeOrchestrator() {
           } catch {
             if (active && authEpochRef.current === myEpoch) setHistory([]);
           }
-          studioGetSampleSignatureAction()
-            .then((resSig) => {
-              if (!active || authEpochRef.current !== myEpoch || !resSig?.ok || !resSig.headers?.['X-Signature-SHA256']) return;
-              setWebhookDeliveries((prev) =>
-                prev.map((item, idx) =>
-                  idx === 0 && item.id === INITIAL_SAMPLE_WEBHOOK.id && !item.headers?.['X-Signature-SHA256']
-                    ? { ...item, headers: { ...item.headers, ...resSig.headers } }
-                    : item
-                )
-              );
-            })
-            .catch(() => {});
         }
       } catch {
         // Ignore network transient failure
