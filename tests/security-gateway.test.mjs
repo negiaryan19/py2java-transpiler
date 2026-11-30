@@ -31,6 +31,13 @@ test('Python source validation rejects high-confidence Java and C++ input', () =
   assert.equal(validatePythonSource(python).valid, true);
 });
 
+test('Python source validation rejects malformed Python before conversion', () => {
+  const result = validatePythonSource('def broken(:\n    print("never")');
+  assert.equal(result.valid, false);
+  assert.equal(result.status, 400);
+  assert.match(result.error, /Invalid Python syntax at line \d+, column \d+\./);
+});
+
 test('Security Guard: maskSecret correctly obscures credentials', () => {
   const secret = 'AIzaSy_1234567890abcdefghijklmnopqrstuvwxyz';
   const masked = maskSecret(secret);
