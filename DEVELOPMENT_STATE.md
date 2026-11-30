@@ -2,7 +2,7 @@
 
 ## Current phase
 
-P0 — security, stability, and production-readiness acceptance.
+P1 — conversion, compilation, execution, and evidence quality. P0 remains approval-gated for merge and production deployment.
 
 ## Verified work on `main`
 
@@ -57,3 +57,9 @@ P0 — security, stability, and production-readiness acceptance.
 - Branch: `fix/p0-acceptance`, created from verified remote `main` commit `5637d14`.
 - Latest milestone: all 14 P0 acceptance items have implementation and verification evidence; final merge and production deployment are approval-gated.
 - Next independent engineering milestone: audit the conversion, compilation, execution, comparison, repair, passport, and benchmark pipeline for P1.
+
+## P1 engine audit
+
+- Real OpenJDK 21 compilation and CPython 3 execution are provided by the remote Wandbox API; they are not a J-Forge-owned hardened worker boundary.
+- Compiler failures now expose bounded structured diagnostics (file, line, column, severity, message, and source line) alongside the raw provider error for repair and Conversion Passport consumers.
+- API and health descriptions identify the remote provider accurately. A dedicated hardened execution-worker service remains a separate infrastructure milestone and must stay disabled until such infrastructure exists.
