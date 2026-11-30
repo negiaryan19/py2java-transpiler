@@ -26,6 +26,22 @@ async def fetch_data():
   assert.equal('accuracyPercent' in report, false);
 });
 
+test('Compatibility Scanner: reports Java input as a language mismatch', () => {
+  const report = analyzePythonCompatibility('package demo;\nimport java.util.List;\npublic class Solution {}');
+  assert.equal(report.status, 'invalid_source');
+  assert.equal(report.detectedLanguage, 'Java');
+  assert.equal(report.dependencies.length, 0);
+  assert.match(report.findings[0].message, /accepts Python source only/);
+});
+
+test('Compatibility Scanner: reports recursion only for calls inside the function body', () => {
+  const normal = analyzePythonCompatibility('def main():\n    print(42)\n\nmain()');
+  assert.equal(normal.findings.some((finding) => finding.category === 'Recursion'), false);
+
+  const recursive = analyzePythonCompatibility('def factorial(n):\n    if n <= 1:\n        return 1\n    return n * factorial(n - 1)');
+  assert.equal(recursive.findings.some((finding) => finding.category === 'Recursion'), true);
+});
+
 test('Dependency Intelligence: maps Python imports honestly and flags unknown libs', () => {
   const deps = detectPythonDependencies('import pytest\nimport dataclasses\nimport obscure_custom_mod');
   assert.equal(deps.length, 3);

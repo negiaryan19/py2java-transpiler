@@ -55,7 +55,8 @@ export async function GET() {
         webhook_integrity: 'HMAC-SHA256 (Constant-Time)',
         rate_limiting: '60 req/min sliding window',
         environment: security.environment,
-        zero_hardcoded_keys_verified: true,
+        secret_configuration_validation: 'enabled',
+        source_secret_scan: 'verified_during_release_checks',
       },
       system: {
         node_version: process.version,

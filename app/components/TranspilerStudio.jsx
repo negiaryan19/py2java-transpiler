@@ -51,6 +51,45 @@ import {
   buildConversionPassport,
 } from '../../lib/compatibility';
 
+function renderInlineMarkdown(text, keyPrefix) {
+  return String(text).split(/(`[^`]+`|\*\*[^*]+\*\*)/g).filter(Boolean).map((part, index) => {
+    const key = `${keyPrefix}-${index}`;
+    if (part.startsWith('**') && part.endsWith('**')) return <strong key={key}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith('`') && part.endsWith('`')) return <code key={key} className="px-1 py-0.5 rounded t-subtle font-mono">{part.slice(1, -1)}</code>;
+    return <React.Fragment key={key}>{part}</React.Fragment>;
+  });
+}
+
+function FormattedExplanation({ text }) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  const parsedLines = lines.reduce((state, rawLine, index) => {
+    if (rawLine.trim().startsWith('```')) {
+      return { ...state, inCode: !state.inCode };
+    }
+    return {
+      inCode: state.inCode,
+      items: [...state.items, { rawLine, index, inCode: state.inCode }],
+    };
+  }, { inCode: false, items: [] }).items;
+  return (
+    <div className="p-3 rounded t-surface space-y-1.5 leading-relaxed">
+      {parsedLines.map(({ rawLine, index, inCode }) => {
+        const line = rawLine.trimEnd();
+        if (inCode) return <pre key={index} className="px-2 py-1 overflow-x-auto font-mono t-subtle whitespace-pre-wrap">{rawLine}</pre>;
+        if (!line.trim()) return <div key={index} className="h-1" />;
+        if (/^---+$/.test(line.trim())) return <hr key={index} className="border-[var(--border-color)] my-2" />;
+        const heading = line.match(/^(#{1,4})\s+(.+)$/);
+        if (heading) return <h4 key={index} className="font-semibold text-sm pt-1">{renderInlineMarkdown(heading[2], `h-${index}`)}</h4>;
+        const bullet = line.match(/^\s*[-*]\s+(.+)$/);
+        if (bullet) return <div key={index} className="flex gap-2 pl-2"><span aria-hidden="true">•</span><span>{renderInlineMarkdown(bullet[1], `b-${index}`)}</span></div>;
+        const numbered = line.match(/^\s*(\d+)[.)]\s+(.+)$/);
+        if (numbered) return <div key={index} className="flex gap-2 pl-2"><span className="font-mono">{numbered[1]}.</span><span>{renderInlineMarkdown(numbered[2], `n-${index}`)}</span></div>;
+        return <p key={index}>{renderInlineMarkdown(line, `p-${index}`)}</p>;
+      })}
+    </div>
+  );
+}
+
 export default function TranspilerStudio({
   conversionTitle = 'Untitled conversion',
   onChangeTitle = () => {},
@@ -1783,7 +1822,7 @@ export default function TranspilerStudio({
             {drawerTab === 'explanation' && (
               <div className="space-y-2 text-[11px]">
                 {aiExplanation ? (
-                  <pre className="p-2.5 rounded t-surface whitespace-pre-wrap font-sans leading-relaxed">{aiExplanation}</pre>
+                  <FormattedExplanation text={aiExplanation} />
                 ) : (
                   <p className="opacity-75">Click <strong>Explain</strong> above to analyze conversion semantics, or inspect static heuristics below.</p>
                 )}

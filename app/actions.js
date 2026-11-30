@@ -11,9 +11,6 @@ import {
 } from '../lib/server-action-security.js';
 import { healJavaCode } from '../lib/self-healing.js';
 import { metrics } from '../lib/metrics.js';
-import { parsePython, parseJava } from '../lib/ast-parser.js';
-import { alignNodes } from '../lib/ast-aligner.js';
-import { explainPythonToJava } from '../lib/explain.js';
 import {
   SESSION_COOKIE_NAME,
   consumeSharedUserGeminiQuota,
@@ -23,7 +20,7 @@ import {
   MAX_CODE_CHARS,
   extractTrustedClientIp,
   normalizeJavaVersion,
-  validateCodePayload,
+  validatePythonSource,
 } from '../lib/security.js';
 
 const MAX_UI_GEMINI_CALLS_PER_HOUR = 100;
@@ -176,7 +173,7 @@ export async function studioTranspileAction({
     };
   }
 
-  const codeValidation = validateCodePayload(pythonCode, 'python_code', MAX_CODE_CHARS);
+  const codeValidation = validatePythonSource(pythonCode, 'python_code', MAX_CODE_CHARS);
   if (!codeValidation.valid) {
     metrics.incTranspile(codeValidation.status);
     return {
@@ -348,131 +345,6 @@ export async function studioTranspileAction({
       ok: false,
       status: 500,
       error: 'Internal server error during studio transpilation.',
-    };
-  }
-}
-
-/**
- * Interactive Studio Server Action: explains Python-to-Java complexity & memory model.
- */
-export async function studioExplainAction({ pythonCode, javaVersion = '17' } = {}) {
-  metrics.incExplainRequest();
-  const { session, userBucketId, authError } = await requireAuthenticatedActionSession();
-  if (authError) {
-    return authError;
-  }
-  const rateLimit = await checkDistributedRateLimit(null, {
-    clientId: userBucketId,
-    keyPrefix: 'ui_explain:',
-    limit: 20,
-    windowMs: 60 * 1000,
-  });
-  if (!rateLimit.allowed) {
-    return {
-      ok: false,
-      status: 429,
-      retryAfterSeconds: rateLimit.resetSeconds,
-      error: 'Explanation rate limit exceeded for your account. Please retry shortly.',
-    };
-  }
-
-  const codeValidation = validateCodePayload(pythonCode, 'python_code', MAX_CODE_CHARS);
-  if (!codeValidation.valid) {
-    return { ok: false, status: codeValidation.status, error: codeValidation.error };
-  }
-
-  const versionCheck = normalizeJavaVersion(javaVersion);
-  if (!versionCheck.valid) {
-    return { ok: false, status: 400, error: versionCheck.error };
-  }
-
-  try {
-    const skipServerKey = !(await consumeSharedUserGeminiQuota(session.sub)).allowed || !(await consumeSharedServerGeminiUiBudget());
-    const data = await explainPythonToJava(pythonCode, versionCheck.value, { skipServerKey });
-    return { ok: true, status: 200, data };
-  } catch {
-    return { ok: false, status: 500, error: 'Failed to analyze compiler diagnostics.' };
-  }
-}
-
-/**
- * AST Diff Inspector Server Action: transpiles (if needed) and runs cross-language
- * AST node alignment without needing APP_API_KEY in the browser.
- */
-export async function studioAstDiffAction({ pythonCode } = {}) {
-  const { session, userBucketId, authError } = await requireAuthenticatedActionSession();
-  if (authError) {
-    return authError;
-  }
-  const rateLimit = await checkDistributedRateLimit(null, {
-    clientId: userBucketId,
-    keyPrefix: 'ui_ast:',
-    limit: 20,
-    windowMs: 60 * 1000,
-  });
-  if (!rateLimit.allowed) {
-    return {
-      ok: false,
-      status: 429,
-      retryAfterSeconds: rateLimit.resetSeconds,
-      error: 'AST analysis rate limit exceeded for your account. Please retry shortly.',
-    };
-  }
-
-  const codeValidation = validateCodePayload(pythonCode, 'python_code', MAX_CODE_CHARS);
-  if (!codeValidation.valid) {
-    return { ok: false, status: codeValidation.status, error: codeValidation.error };
-  }
-
-  try {
-    const cacheKey = astCache.computeKey(pythonCode, '17');
-    const cachedHit = astCache.get(cacheKey);
-
-    let javaCode = cachedHit?.javaCode || '';
-    if (!javaCode) {
-      const skipServerKey = !(await consumeSharedUserGeminiQuota(session.sub)).allowed || !(await consumeSharedServerGeminiUiBudget());
-      const transpiled = await transpilePythonToJava(pythonCode, 'Java 17 LTS', null, { skipServerKey });
-      const healed = await healJavaCode({
-        javaCode: transpiled.javaCode,
-        pythonCode,
-        apiKey: skipServerKey ? '' : process.env.GEMINI_API_KEY,
-        targetVersion: 'Java 17 LTS',
-      });
-      javaCode = healed.javaCode;
-      if (healed.self_healing?.syntax_valid !== false) {
-        astCache.set(cacheKey, {
-          javaCode,
-          engine: transpiled.engine,
-          summary: transpiled.summary,
-          selfHealing: healed.self_healing,
-          javaVersion: '17',
-        });
-      }
-    }
-
-    const pythonNodes = parsePython(pythonCode);
-    const javaNodes = parseJava(javaCode);
-    const alignmentPairs = alignNodes(pythonNodes, javaNodes);
-
-    return {
-      ok: true,
-      status: 200,
-      java_code: javaCode,
-      alignment_pairs: alignmentPairs,
-      summary: {
-        total_python_nodes: pythonNodes.length,
-        total_java_nodes: javaNodes.length,
-        total_alignments: alignmentPairs.length,
-        exact_matches: alignmentPairs.filter((p) => p.confidence === 'exact').length,
-        inferred_matches: alignmentPairs.filter((p) => p.confidence === 'inferred').length,
-        healed_matches: alignmentPairs.filter((p) => p.confidence === 'healed').length,
-      },
-    };
-  } catch {
-    return {
-      ok: false,
-      status: 500,
-      error: 'AST differential engine encountered an internal error.',
     };
   }
 }

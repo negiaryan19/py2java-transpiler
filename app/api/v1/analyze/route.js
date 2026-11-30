@@ -1,5 +1,5 @@
 import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
-import { validateCodePayload, MAX_CODE_CHARS } from '../../../../lib/security.js';
+import { validatePythonSource, MAX_CODE_CHARS } from '../../../../lib/security.js';
 import { parsePython } from '../../../../lib/ast-parser.js';
 import {
   analyzePythonCompatibility,
@@ -22,7 +22,7 @@ export async function POST(request) {
   if (!parsed.ok) return parsed.response;
   const body = parsed.data;
 
-  const pyVal = validateCodePayload(body?.python_code || '', 'python_code', MAX_CODE_CHARS);
+  const pyVal = validatePythonSource(body?.python_code || '', 'python_code', MAX_CODE_CHARS);
   if (!pyVal.valid) {
     return Response.json({ ok: false, error: pyVal.error }, { status: pyVal.status });
   }
