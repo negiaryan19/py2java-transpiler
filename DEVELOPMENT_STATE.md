@@ -62,4 +62,5 @@ P1 — conversion, compilation, execution, and evidence quality. P0 remains appr
 
 - Real OpenJDK 21 compilation and CPython 3 execution are provided by the remote Wandbox API; they are not a J-Forge-owned hardened worker boundary.
 - Compiler failures now expose bounded structured diagnostics (file, line, column, severity, message, and source line) alongside the raw provider error for repair and Conversion Passport consumers.
+- Conversion Passport JSON and Markdown preserve the observed compiler runtime, execution provider, raw compiler error, and structured diagnostics.
 - API and health descriptions identify the remote provider accurately. A dedicated hardened execution-worker service remains a separate infrastructure milestone and must stay disabled until such infrastructure exists.
