@@ -26,6 +26,14 @@ async def fetch_data():
   assert.equal('accuracyPercent' in report, false);
 });
 
+test('Compatibility Scanner: reports Java input as a language mismatch', () => {
+  const report = analyzePythonCompatibility('package demo;\nimport java.util.List;\npublic class Solution {}');
+  assert.equal(report.status, 'invalid_source');
+  assert.equal(report.detectedLanguage, 'Java');
+  assert.equal(report.dependencies.length, 0);
+  assert.match(report.findings[0].message, /accepts Python source only/);
+});
+
 test('Dependency Intelligence: maps Python imports honestly and flags unknown libs', () => {
   const deps = detectPythonDependencies('import pytest\nimport dataclasses\nimport obscure_custom_mod');
   assert.equal(deps.length, 3);
