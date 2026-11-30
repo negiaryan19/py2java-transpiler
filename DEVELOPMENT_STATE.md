@@ -9,7 +9,7 @@ Final P0 acceptance and exam submission hardening. Feature expansion is stopped.
 - PR #5 merged to `main` at `85e91ec`.
 - PR #6 merged through PR #7; `main` reached `ffde25e`.
 - `3b2eca3`, `ac27302`, and `f7a163e` are ancestors of `origin/main`.
-- `4d2087d` and `eaf18d4` were absent from `main`; their changes, plus the related language/format fixes, were preserved by cherry-pick on `fix/final-acceptance`.
+- During final PR reconciliation, `origin/main` advanced to include `4d2087d`, `eaf18d4`, `6dc5314`, and `6b18de8`; the normal merge retained all history and resolved only overlapping content.
 - The original dirty checkout at `/Users/aryannegi/Projects/jforge-deploy` was not modified; final work used an isolated worktree.
 
 ## P0 status
@@ -20,7 +20,6 @@ Actual deployment confirmation for Neon replay persistence and production workfl
 
 ## Final fixes
 
-- Restored four verified commits missing from main.
 - Rejected malformed Python with tree-sitter line/column diagnostics.
 - Enforced 32-character minimums for API, webhook, and auth secrets.
 - Removed a fabricated initial successful webhook delivery from UI state.

@@ -63,7 +63,7 @@ The browser suite runs the production build on desktop and mobile Chromium. The 
 curl -X POST http://localhost:3000/api/v1/convert \
   -H 'Content-Type: application/json' \
   -H "x-api-key: $APP_API_KEY" \
-  -d '{"python_code":"def square(x: int) -> int:\n    return x * x\nprint(square(9))","java_version":"21"}'
+  -d '{"python_code":"def square(x: int) -> int:\\n    return x * x\\nprint(square(9))","java_version":"21"}'
 ```
 
 The convert endpoint returns generated Java and static repair metadata. Use `/api/v1/verify` or the Studio's **Convert & Verify** action for actual compilation, execution, and output comparison.
