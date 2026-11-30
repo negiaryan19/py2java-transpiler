@@ -1,24 +1,36 @@
-# J-Forge V2 Testing Methodology & Suite Inventory
+# J-Forge V2 Testing
 
-## Automated Checks Run
-- `npm test` (`node --test tests/*.test.mjs`): **112 / 112 tests passing** (0 failures, 0 skipped) across **26 test files**.
-- `npm run lint` (`eslint`): **0 errors, 0 warnings**.
-- `npm run build` (`next build` Next.js 16.4.6 Turbopack): **Compiled cleanly (`31/31` routes)**.
+## Final acceptance commands
 
-## Test Types & Strict Separation
-1. **Static AST & Deterministic Tests**:
-   - `tests/benchmark-100.test.mjs`: 100 representative Python programs across 15 categories checking structural Java AST validity and zero leaked Python constructs.
-   - `tests/regression-30.test.mjs`: 30 core Python-to-Java baseline regression cases.
-   - `tests/ast-engine.test.mjs`, `tests/ast-aligner.test.mjs`, `tests/compiler-repair.test.mjs`, `tests/sprint-48h.test.mjs`: Unit checks covering deterministic AST transforms (`__main__`, negative indexing, true division), alignment pairs, Spring import strip repairs, compatibility classifier, and selection conversion (`convert-selection`).
-2. **Mocked Offline Unit Tests (Fetch Mocked)**:
-   - `tests/verify-engine.test.mjs` and `tests/step3-platform.test.mjs` mock `globalThis.fetch` so Wandbox comparisons, multi-stdin test loops, and ZIP/JUnit builders run deterministically offline in CI.
-3. **Security & API Gateway Tests**:
-   - `tests/api-v2-security.test.mjs` & `tests/security-gateway.test.mjs`: Path traversal (`../`), duplicate file rejection, cross-file static reference rewriting on `/api/v1/projects/migrate`, payload validation on `/api/v1/analyze`, timing-safe API key verification, rate limiting, SSRF IPv4/IPv6 CIDR & DNS pinning checks, CSP headers, and all 15 OpenAPI endpoints.
-4. **Live Sandbox, Maven Build & Recorded Browser Verification**:
-   - **20-Case Live Wandbox Sandbox Benchmark**: Direct execution against CPython 3.13 + OpenJDK 21 (`19/20` compiled & `behavioral_match`; `1/20` explicit unsupported `eval()` legitimately failed `javac`; zero silent mismatches).
-   - **Local Apache Maven (`3.10.2` / OpenJDK `27.0.1.1`) 5-Fixture Build Verification**: Exported & extracted 5 multi-file/JUnit ZIP fixtures (`cross-file imports`, `multiple classes`, `duplicate filenames`, `OOP inheritance`, and `JUnit 5 suite`) and ran `mvn clean compile` / `mvn clean test` — **5 / 5 passed (`exit 0`)**. *(Note: Vercel Serverless & remote web app still offer Maven Project Export `.zip` only, not hosted `mvn` execution.)*
-   - **Recorded Browser and Responsive Check**: Manual browser QA covered the landing page, Studio, conversion, explanation formatting, Code Analysis tabs, mobile `390x844`, and console errors. Earlier multi-viewport results are historical evidence; an automated visual regression suite is not checked into this repository.
-   - **Cross-Account Isolation Evidence**: Recorded two-account browser and Neon checks covered refresh, multi-tab logout, pending draft writes, guest-to-auth transition, and cross-user history mutations. The automated suite verifies the underlying user-scoped authorization and storage contracts.
+```bash
+npm ci
+npm test
+npm run lint
+npm run build
+npm run test:e2e
+npm audit --audit-level=high --omit=optional --no-fund
+git diff --check
+git fsck --full
+```
 
-## Note on LiveReview `coverage: 0%`
-- Running `lrc review --staged --vouch` outputs `LiveReview: vouched (iter:..., coverage: 0%)`. Per `lrc review --help`, `--vouch` records manual attestation without running LiveReview's automated AI hunk review; `coverage: 0%` measures unreviewed diff hunks in LiveReview and does **not** represent test suite code coverage or functional QA proof.
+## Evidence recorded on 2026-11-30
+
+- Node suite: 132 passed, 0 failed after the final conversion and syntax regressions were added.
+- Browser suite: 5 passed across desktop/mobile Chromium, 1 desktop-only intentional skip, 0 failed.
+- ESLint: passed with no reported errors.
+- Next.js 16.4.6 default Turbopack production build: passed, 31 routes generated.
+- npm audit: 0 vulnerabilities.
+- Git diff/integrity checks: passed; unreachable dangling Git trees are harmless and do not indicate corruption.
+
+## What each test class proves
+
+- Unit/regression tests validate deterministic transforms, AST alignment, compatibility reporting, repair, caching, auth, data scoping, webhooks, SSRF, and route contracts.
+- The 100-case and 30-case benchmarks check static Java structure. They do not claim javac or runtime parity.
+- `final-conversion-acceptance.test.mjs` covers the required 15 categories: 11 supported conversion shapes, malformed syntax, unsupported library reporting, Java/C++ rejection, and empty input.
+- Mocked Wandbox tests validate response classification and failure handling deterministically.
+- Live acceptance calls verified real OpenJDK compilation/execution for 11 representative supported cases. Five cases also completed live CPython/OpenJDK output parity before provider burst limiting; the remaining generated Java outputs matched their explicit expected outputs.
+- Playwright runs a production server and checks landing, theme, navigation, login, comparison labeling, conversion-only flow, console errors, and mobile overflow.
+
+## CI
+
+GitHub Actions contains nine jobs: lint, core conversion, API contracts, security/auth, execution/repair, migration, observability, production build, and Chromium browser smoke. Remote results are reported in the pull request after push.

@@ -60,14 +60,14 @@ test('AST Cache: Cache Miss returns null and records metric; Cache Hit returns p
 });
 
 test('AST Cache: POST /api/v1/convert returns X-Cache: MISS on 1st call and X-Cache: HIT on 2nd call', async () => {
-  process.env.APP_API_KEY = 'ciap-secret-key-2026';
+  process.env.APP_API_KEY = 'ciap-test-gateway-key-2026-at-least-32';
   const uniqueCode = `def compute_val_${Date.now()}(x: int) -> int:\n    return x * 10`;
 
   const makeReq = (bypass = false) => ({
     headers: {
       get: (h) => {
         const lower = h.toLowerCase();
-        if (lower === 'x-api-key') return 'ciap-secret-key-2026';
+        if (lower === 'x-api-key') return 'ciap-test-gateway-key-2026-at-least-32';
         if (lower === 'content-type') return 'application/json';
         return null;
       },

@@ -112,12 +112,12 @@ public class Solution {
 });
 
 test('Self-Healing: POST /api/v1/convert returns self_healing contract and HTTP response headers', async () => {
-  process.env.APP_API_KEY = 'ciap-secret-key-2026';
+  process.env.APP_API_KEY = 'ciap-test-gateway-key-2026-at-least-32';
   const req = new Request('http://localhost:3000/api/v1/convert', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      'x-api-key': 'ciap-secret-key-2026',
+      'x-api-key': 'ciap-test-gateway-key-2026-at-least-32',
       'x-bypass-cache': 'true',
     },
     body: JSON.stringify({

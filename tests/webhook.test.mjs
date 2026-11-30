@@ -180,7 +180,7 @@ test('Webhook verification fails closed when durable replay storage is unavailab
 
 test('Webhook demo accepts signed fresh deliveries and never echoes signature material', async () => {
   const originalSecret = process.env.WEBHOOK_SECRET;
-  const secret = 'whsec_demo_receiver_secret';
+  const secret = 'whsec_demo_receiver_secret_at_least_32';
   process.env.WEBHOOK_SECRET = secret;
   const nowSeconds = Math.floor(Date.now() / 1000);
   const body = JSON.stringify({ id: 'wh_demo_fresh', event: 'code.conversion.completed' });
@@ -224,8 +224,8 @@ test('Webhook Dispatcher: Fails gracefully without throwing on invalid URL', asy
 });
 
 test('Convert Route: Dispatches relative webhook_url without exposing server HMAC headers', async () => {
-  process.env.APP_API_KEY = 'ciap-secret-key-2026';
-  process.env.WEBHOOK_SECRET = 'whsec_test_server_secret_99481a';
+  process.env.APP_API_KEY = 'ciap-test-gateway-key-2026-at-least-32';
+  process.env.WEBHOOK_SECRET = 'whsec_test_server_secret_99481a_at_least_32';
   const origGeminiKey = process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_API_KEY;
   const origFetch = globalThis.fetch;
@@ -244,7 +244,7 @@ test('Convert Route: Dispatches relative webhook_url without exposing server HMA
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-api-key': 'ciap-secret-key-2026',
+        'x-api-key': 'ciap-test-gateway-key-2026-at-least-32',
       },
       body: JSON.stringify({
         python_code: 'print(42)',

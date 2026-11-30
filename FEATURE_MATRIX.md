@@ -1,18 +1,20 @@
 # J-Forge V2 Feature Matrix
 
-| Feature Name | Overall Status | Frontend Status | Backend Status | Actual Test Evidence | Known Limitations / Priority |
-|---|---|---|---|---|---|
-| Complete Preset Removal | **Fully Functional** | Clean empty editors in Studio | Zero default presets returned | Recorded browser QA + `sprint-48h.test.mjs` (`P0`) | Learning Studio contains 5 explicit educational examples (`P2`) |
-| Forge Dark V2 UI & 6 Viewports | **Fully Functional** | Unified Obsidian `#080C14` / `#F97316` / `#38BDF8` / `#10B981` across all views + `/login`, `/ast-diff` | N/A | Recorded multi-viewport browser QA (`P0`) | No checked-in automated visual regression suite |
-| Context-Aware Gemini AI Assistant | **Fully Functional** | `AssistantWorkspaceView` chat + Apply flow | `POST /api/v1/intelligence` (`assistant`) | Recorded browser QA + unit tests (`P1`) | Falls back to deterministic summary if Gemini hits RPM quota |
-| Selection-Based Code Conversion | **Fully Functional** | Highlight selection -> `Convert Selection` + `Apply to Java` button | `convert-selection` action in `lib/intelligence.js` | Recorded browser QA + `api-v2-security.test.mjs` (`P1`) | Offline fallback wraps standalone fragment in `Solution` |
-| Code Explanation & Optimization | **Fully Functional** | AI Menu (`explain`, `optimize`, `refactor`, etc.) + Preview/Apply/Undo | `POST /api/v1/explain` + `/api/v1/intelligence` | Recorded browser QA + `explain-diagnostics.test.mjs` (`P1`) | Deterministic fallback returns structural summaries without Gemini |
-| Automatic JUnit 5 Test Generation | **Fully Functional** | `TestsWorkspaceView` + Drawer + ZIP export | `lib/junit-generator.js` + `generate-tests` | Recorded browser QA + local Maven evidence (`P1`) | Hosted web app exports static tests (no hosted Maven runner) |
-| Compatibility & Dependency Validation | **Fully Functional** | `AnalysisWorkspaceView` + `Dependencies` validation badges | `analyzePythonCompatibility` + `detectPythonDependencies` + `/api/v1/analyze` | Recorded browser QA + `api-v2-security.test.mjs` (`P1`) | Static catalog explicitly labels external coordinates as unverified (`registryValidated: false`, `compileVerified: false`) |
-| History, Drafts & Cross-User Isolation | **Fully Functional** | Multi-tab BroadcastChannel/storage clearing + user-scoped drafts + rename/restore | `GET/POST/PATCH/DELETE /api/history` + Neon `jforge_history` (`verified_status`) | Recorded two-account browser/Neon QA (`P0`) | Draft storage is browser-local until saved to History |
-| Interactive AST Comparison (`/ast-diff`) | **Fully Functional** | Interactive `CodeComparisonView` with `BrandMark` V2 header | `POST /api/v1/ast-diff` + `ast-aligner.js` + `tree-sitter` | Browser `/ast-diff` construct toggle + 0 console/CSP errors (`P1`) | Active implementation is under `app/components`; the retired Monaco prototype has been removed. |
-| Conversion Passport Download | **Fully Functional** | Export menu (`.md`, `.json`) + Verification Report button | `buildConversionPassport` (`lib/compatibility.js`) | Recorded browser download QA (`P1`) | Scope limited to executed cases & static analysis at time of export |
-| Google OAuth & Password Reset | **Partially Functional (Env Config)** | `/login` honestly disables unconfigured Google OAuth & Pw Reset email | `/api/auth/google*`, `/api/auth/forgot-password`, `/api/auth/session` | Recorded login QA + unit tests (`P1`) | Preview lacks `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `RESEND_API_KEY` |
-| Command Palette & Shortcuts | **Fully Functional** | `Cmd/Ctrl+K` palette, `Cmd/Ctrl+Enter`, shortcuts modal | Client hotkey handlers in `page.jsx` | Recorded browser QA (`P2`) | N/A |
-| Multi-File Maven Migration & Export | **Partially Functional (Hosted Export Only)** | Batch `.py` upload + Maven ZIP download in `FilesWorkspaceView` | `POST /api/v1/projects/migrate` (cross-file static rewrite, collision/duplicate guards) | Recorded browser QA + local Maven evidence (`P1`) | Hosted Vercel app exports ZIPs only (cannot execute `mvn` remotely) |
-| Live Verification & Repair Loop | **Fully Functional** | `VerificationStudioView` + invalidation on code edit | `POST /api/v1/verify` & `/api/v1/repair` (Wandbox) | 19/20 live CPython/OpenJDK cases + `compiler-repair.test.mjs` (`P0`) | Wandbox enforces burst RPM limits; targets OpenJDK 21 |
+| Feature | Status | Evidence | Limitation |
+|---|---|---|---|
+| Python-only source gate | Verified | tree-sitter syntax regression; Java/C++/empty rejection corpus | Language detection is heuristic for ambiguous snippets |
+| Deterministic conversion | Supported subset | 15-category acceptance corpus; 11 supported cases structurally valid | Dynamic Python and arbitrary libraries need manual work |
+| Gemini-assisted conversion | Configuration dependent | Authorized server path and deterministic fallback tests | Requires valid `GEMINI_API_KEY`; output still needs verification |
+| Java compilation/execution | External provider verified | OpenJDK live corpus and mocked failure contracts | Wandbox can rate limit or be unavailable |
+| Behavioral comparison | Evidence based | Dual-runtime tests and live representative cases | Only supplied inputs/outputs are compared |
+| Static AST comparison | Functional heuristic | tree-sitter/alignment tests and browser smoke | Mapping count is not compilation proof |
+| Compiler repair | Functional, bounded | structured javac diagnostics and max-three-pass tests | Cannot guarantee repair success |
+| Conversion Passport | Functional | compiler/provider evidence tests | Reflects only evidence available at export time |
+| Accounts and history | Functional with Neon | auth, session, user-scoped query tests | Requires `DATABASE_URL` |
+| Google OAuth | Optional | PKCE/state/session tests | Requires Google client credentials |
+| Password reset | Optional email delivery | secret, expiry, attempt, single-use tests | Sending requires Resend variables |
+| API authentication | Functional | timing-safe auth tests | Requires 32+ character `APP_API_KEY` |
+| Signed webhooks | Functional with Neon | HMAC, replay concurrency, SSRF tests | Durable replay requires database availability |
+| Multi-file Maven/Gradle export | Functional export | migration and archive tests | Hosted app does not execute Maven/Gradle |
+| Browser UI | Core journey verified | Playwright desktop/mobile production-build suite | Full visual regression matrix is outside scope |
+| Metrics | Process local | OpenMetrics tests | Serverless instances do not share in-memory counters |
