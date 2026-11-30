@@ -302,7 +302,7 @@ export async function GET() {
       '/api/v1/verify': {
         post: {
           summary: 'Semantic Verification Engine (CPython vs OpenJDK 21)',
-          description: 'Compiles and executes Python 3.13 and OpenJDK 21 in isolated sandboxes, reporting requestedJavaVersion, actualSandboxRuntime, and execution_failed separation.',
+          description: 'Sends code to the configured remote execution provider for CPython 3.13 and OpenJDK 21, reporting provider runtimes, structured javac diagnostics, and execution_failed separation.',
           requestBody: {
             required: true,
             content: {
@@ -362,7 +362,7 @@ export async function GET() {
       },
       '/api/v1/run-python': {
         post: {
-          summary: 'Isolated Python 3.13 Sandbox Execution',
+          summary: 'Remote CPython 3.13 Execution',
           requestBody: {
             required: true,
             content: {
@@ -387,7 +387,7 @@ export async function GET() {
       },
       '/api/v1/run-java': {
         post: {
-          summary: 'Isolated OpenJDK 21 Compilation & Execution',
+          summary: 'Remote OpenJDK 21 Compilation & Execution',
           requestBody: {
             required: true,
             content: {
@@ -404,7 +404,7 @@ export async function GET() {
             },
           },
           responses: {
-            '200': { description: 'OpenJDK 21 compilation/execution result and timingType returned' },
+            '200': { description: 'OpenJDK 21 compilation/execution result, structured javac diagnostics, provider, and timingType returned' },
             '413': { description: 'Payload too large' },
             '429': RATE_LIMIT_429_RESPONSE,
           },
