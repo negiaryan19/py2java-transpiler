@@ -3,7 +3,7 @@ import { validateApiKey } from '../../../../lib/auth.js';
 import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 import { parsePython, parseJava } from '../../../../lib/ast-parser.js';
 import { alignNodes } from '../../../../lib/ast-aligner.js';
-import { MAX_CODE_CHARS, validateCodePayload } from '../../../../lib/security.js';
+import { MAX_CODE_CHARS, validateCodePayload, validatePythonSource } from '../../../../lib/security.js';
 
 /**
  * POST /api/v1/ast-diff
@@ -34,7 +34,7 @@ export async function POST(request) {
   const { python_code, java_code } = body || {};
 
   // 4. Validate presence and bounded size of code inputs
-  const pyValidation = validateCodePayload(python_code, 'python_code', MAX_CODE_CHARS);
+  const pyValidation = validatePythonSource(python_code, 'python_code', MAX_CODE_CHARS);
   if (!pyValidation.valid) {
     return NextResponse.json(
       {

@@ -23,7 +23,7 @@ import {
   MAX_CODE_CHARS,
   extractTrustedClientIp,
   normalizeJavaVersion,
-  validateCodePayload,
+  validatePythonSource,
 } from '../lib/security.js';
 
 const MAX_UI_GEMINI_CALLS_PER_HOUR = 100;
@@ -176,7 +176,7 @@ export async function studioTranspileAction({
     };
   }
 
-  const codeValidation = validateCodePayload(pythonCode, 'python_code', MAX_CODE_CHARS);
+  const codeValidation = validatePythonSource(pythonCode, 'python_code', MAX_CODE_CHARS);
   if (!codeValidation.valid) {
     metrics.incTranspile(codeValidation.status);
     return {
@@ -376,7 +376,7 @@ export async function studioExplainAction({ pythonCode, javaVersion = '17' } = {
     };
   }
 
-  const codeValidation = validateCodePayload(pythonCode, 'python_code', MAX_CODE_CHARS);
+  const codeValidation = validatePythonSource(pythonCode, 'python_code', MAX_CODE_CHARS);
   if (!codeValidation.valid) {
     return { ok: false, status: codeValidation.status, error: codeValidation.error };
   }
@@ -419,7 +419,7 @@ export async function studioAstDiffAction({ pythonCode } = {}) {
     };
   }
 
-  const codeValidation = validateCodePayload(pythonCode, 'python_code', MAX_CODE_CHARS);
+  const codeValidation = validatePythonSource(pythonCode, 'python_code', MAX_CODE_CHARS);
   if (!codeValidation.valid) {
     return { ok: false, status: codeValidation.status, error: codeValidation.error };
   }

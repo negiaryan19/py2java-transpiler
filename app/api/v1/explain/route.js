@@ -3,7 +3,7 @@ import { validateApiKey } from '../../../../lib/auth.js';
 import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
 import { metrics } from '../../../../lib/metrics.js';
 import { explainPythonToJava } from '../../../../lib/explain.js';
-import { MAX_CODE_CHARS, normalizeJavaVersion, validateCodePayload } from '../../../../lib/security.js';
+import { MAX_CODE_CHARS, normalizeJavaVersion, validatePythonSource } from '../../../../lib/security.js';
 
 /**
  * POST /api/v1/explain
@@ -29,7 +29,7 @@ export async function POST(request) {
   const body = parsed.data;
 
   const { python_code, java_version = '17' } = body || {};
-  const codeCheck = validateCodePayload(python_code, 'python_code', MAX_CODE_CHARS);
+  const codeCheck = validatePythonSource(python_code, 'python_code', MAX_CODE_CHARS);
   if (!codeCheck.valid) {
     return NextResponse.json(
       {

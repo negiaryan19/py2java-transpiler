@@ -6,7 +6,7 @@ import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate
 import { astCache } from '../../../../lib/cache.js';
 import { healJavaCode } from '../../../../lib/self-healing.js';
 import { metrics } from '../../../../lib/metrics.js';
-import { MAX_CODE_CHARS, normalizeJavaVersion, validateCodePayload } from '../../../../lib/security.js';
+import { MAX_CODE_CHARS, normalizeJavaVersion, validatePythonSource } from '../../../../lib/security.js';
 
 /**
  * POST /api/v1/convert
@@ -73,7 +73,7 @@ export async function POST(request) {
   }
 
   // 4. Validation: python_code size/content and strict java_version allowlist
-  const codeValidation = validateCodePayload(python_code, 'python_code', MAX_CODE_CHARS);
+  const codeValidation = validatePythonSource(python_code, 'python_code', MAX_CODE_CHARS);
   if (!codeValidation.valid) {
     metrics.incTranspile(codeValidation.status);
     return NextResponse.json(

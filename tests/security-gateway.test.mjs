@@ -13,8 +13,23 @@ import {
   extractTrustedClientIp,
   isPrivateOrReservedIp,
   MAX_CODE_CHARS,
+  detectNonPythonSource,
   normalizeJavaVersion,
+  validatePythonSource,
 } from '../lib/security.js';
+
+test('Python source validation rejects high-confidence Java and C++ input', () => {
+  const java = 'package demo;\nimport java.util.List;\npublic class Solution { public static void main(String[] args) {} }';
+  const cpp = '#include <iostream>\nusing namespace std;\nint main() { cout << "ok"; }';
+  const python = 'def main():\n    print("ok")\n\nmain()';
+
+  assert.equal(detectNonPythonSource(java), 'Java');
+  assert.equal(detectNonPythonSource(cpp), 'C++');
+  assert.equal(detectNonPythonSource(python), null);
+  assert.equal(validatePythonSource(java).detectedLanguage, 'Java');
+  assert.equal(validatePythonSource(cpp).detectedLanguage, 'C++');
+  assert.equal(validatePythonSource(python).valid, true);
+});
 
 test('Security Guard: maskSecret correctly obscures credentials', () => {
   const secret = 'AIzaSy_1234567890abcdefghijklmnopqrstuvwxyz';

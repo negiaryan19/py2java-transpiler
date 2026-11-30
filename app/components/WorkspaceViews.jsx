@@ -676,7 +676,7 @@ export function HistoryWorkspaceView({
 export function AnalysisWorkspaceView({ pythonCode = '', javaCode = '' }) {
   const [subTab, setSubTab] = useState('overview');
   const compat = analyzePythonCompatibility(pythonCode);
-  const deps = detectPythonDependencies(pythonCode);
+  const deps = compat.status === 'invalid_source' ? [] : detectPythonDependencies(pythonCode);
   const quality = analyzeCodeQuality({ pythonCode, javaCode });
 
   const supportedCount = compat.findings.filter((f) => f.classification === 'Supported').length;
@@ -709,6 +709,8 @@ export function AnalysisWorkspaceView({ pythonCode = '', javaCode = '' }) {
           <button
             key={id}
             onClick={() => setSubTab(id)}
+            type="button"
+            aria-pressed={subTab === id}
             className={`px-3 py-1 rounded cursor-pointer transition ${
               subTab === id ? 't-btn-primary' : 'opacity-75 hover:opacity-100'
             }`}
@@ -844,7 +846,7 @@ export function AnalysisWorkspaceView({ pythonCode = '', javaCode = '' }) {
 
       {subTab === 'compatibility' && (
         <div className="t-surface p-4 space-y-2 text-xs">
-          {compat.findings.map((f, idx) => (
+          {(compat.findings.length > 0 ? compat.findings : [{ category: 'Python', message: 'No compatibility findings for the current source.', classification: 'Ready' }]).map((f, idx) => (
             <div key={idx} className="p-2.5 rounded t-subtle flex flex-wrap items-center justify-between gap-2">
               <span><strong>[{f.category}]</strong> {f.message}</span>
               <span className="font-mono font-semibold text-sky-400">{f.classification}</span>

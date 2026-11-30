@@ -1,5 +1,5 @@
 import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
-import { validateCodePayload, MAX_CODE_CHARS, normalizeJavaVersion, extractTrustedClientIp } from '../../../../lib/security.js';
+import { validateCodePayload, validatePythonSource, MAX_CODE_CHARS, normalizeJavaVersion, extractTrustedClientIp } from '../../../../lib/security.js';
 import { ALLOWED_INTELLIGENCE_ACTIONS, runCodeIntelligence } from '../../../../lib/intelligence.js';
 import { SESSION_COOKIE_NAME, verifySessionToken, consumeSharedUserGeminiQuota } from '../../../../lib/session.js';
 
@@ -43,7 +43,7 @@ export async function POST(request) {
     return Response.json({ ok: false, error: 'Invalid intelligence action.' }, { status: 400 });
   }
 
-  const pyVal = validateCodePayload(body?.python_code || '', 'python_code', MAX_CODE_CHARS);
+  const pyVal = validatePythonSource(body?.python_code || '', 'python_code', MAX_CODE_CHARS);
   if (!pyVal.valid) {
     return Response.json({ ok: false, error: pyVal.error }, { status: pyVal.status });
   }

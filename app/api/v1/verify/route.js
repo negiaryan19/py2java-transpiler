@@ -1,5 +1,5 @@
 import { checkDistributedRateLimit, readBoundedJson } from '../../../../lib/rate-limit.js';
-import { validateCodePayload, MAX_CODE_CHARS, normalizeJavaVersion } from '../../../../lib/security.js';
+import { validateCodePayload, validatePythonSource, MAX_CODE_CHARS, normalizeJavaVersion } from '../../../../lib/security.js';
 import { verifyConversionBehavior } from '../../../../lib/verification.js';
 
 export const maxDuration = 30;
@@ -19,7 +19,7 @@ export async function POST(request) {
   if (!parsed.ok) return parsed.response;
   const body = parsed.data;
 
-  const pyValidation = validateCodePayload(body?.python_code, 'python_code', MAX_CODE_CHARS);
+  const pyValidation = validatePythonSource(body?.python_code, 'python_code', MAX_CODE_CHARS);
   if (!pyValidation.valid) {
     return Response.json({ ok: false, error: pyValidation.error }, { status: pyValidation.status });
   }
