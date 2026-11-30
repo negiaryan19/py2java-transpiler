@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareJavaForSandbox, runJavaInSandbox } from '../lib/java-sandbox.js';
+import { parseJavacDiagnostics, prepareJavaForSandbox, runJavaInSandbox } from '../lib/java-sandbox.js';
 import { POST as runJavaPost } from '../app/api/v1/run-java/route.js';
 
 test('Java Sandbox: prepareJavaForSandbox strips package and public class modifier', () => {
@@ -28,6 +28,30 @@ test('Java Sandbox: runJavaInSandbox handles successful OpenJDK execution', asyn
   assert.equal(res.ok, true);
   assert.equal(res.exitCode, 0);
   assert.equal(res.stdout, '30');
+  assert.equal(res.executionProvider, 'wandbox_remote');
+  assert.deepEqual(res.diagnostics, []);
+});
+
+test('Java compiler: returns structured javac diagnostics with source location', async () => {
+  const raw = `prog.java:4: error: cannot find symbol\n    Scanner input = new Scanner(System.in);\n    ^\n  symbol: class Scanner\n1 error`;
+  assert.deepEqual(parseJavacDiagnostics(raw), [{
+    file: 'prog.java',
+    line: 4,
+    column: 5,
+    severity: 'error',
+    message: 'cannot find symbol',
+    sourceLine: '    Scanner input = new Scanner(System.in);',
+  }]);
+
+  const result = await runJavaInSandbox('class Solution {}', {
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({ status: '1', compiler_error: raw }),
+    }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.diagnostics[0].line, 4);
+  assert.equal(result.diagnostics[0].message, 'cannot find symbol');
 });
 
 test('Java Sandbox Route: POST /api/v1/run-java rejects empty java_code with 400', async () => {

@@ -57,6 +57,33 @@ test('Code Quality & Passport: labels heuristics clearly and never fakes unexecu
   assert.ok(passportMarkdown.includes('Static generation only') || passportJson.unitTestStatus.includes('Static generation'));
 });
 
+test('Conversion Passport: includes compiler provider and structured diagnostics', () => {
+  const { passportJson, passportMarkdown } = buildConversionPassport({
+    pythonCode: 'print(value)',
+    javaCode: 'class Solution {}',
+    verificationReport: {
+      compilationPassed: false,
+      status: 'compilation_failed',
+      passedCases: 0,
+      totalCases: 1,
+      java: {
+        compiler: 'OpenJDK 21 (Wandbox)',
+        executionProvider: 'wandbox_remote',
+        compilerError: 'prog.java:4: error: cannot find symbol',
+        diagnostics: [{
+          file: 'prog.java', line: 4, column: 5, severity: 'error', message: 'cannot find symbol', sourceLine: 'value',
+        }],
+      },
+      python: { exitCode: 0 },
+    },
+  });
+
+  assert.equal(passportJson.compilerEvidence.provider, 'wandbox_remote');
+  assert.equal(passportJson.compilerEvidence.diagnostics[0].line, 4);
+  assert.match(passportMarkdown, /prog\.java:4:5/);
+  assert.match(passportMarkdown, /wandbox_remote/);
+});
+
 test('Conversion Config: honors custom package/class names and sanitizes invalid identifiers', async () => {
   const custom = deterministicAstFallback('print(1)', 'Java 21 LTS', {
     packageName: 'org.acme.converter',
