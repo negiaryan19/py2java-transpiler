@@ -19,9 +19,15 @@
 - **Prompt Injection Framing**: User code, selections, diagnostics, and questions are wrapped in `<untrusted_python_source>`, `<untrusted_selected_code>`, and `<user_question>` XML delimiters; Java target version is strictly allowlisted (`'11'`, `'17'`, `'21'`).
 
 ### 3. Rate Limiting & Serverless Cost Protection Decision (`lib/rate-limit.js`, `app/actions.js`)
-- **Implemented Controls**: Bounded sliding-window `Map` (`MAX_BUCKETS = 10000`) per endpoint using platform IP headers (`x-vercel-forwarded-for`, `x-real-ip`, rightmost `x-forwarded-for`), per-user Gemini hourly budget (`MAX_USER_GEMINI_CALLS_PER_HOUR = 40`), server UI Gemini cap (`MAX_UI_GEMINI_CALLS_PER_HOUR = 100`), guest trial counter (`3`), 25,000-char payload limits, Wandbox 15–25s timeouts, and max 3 repair iterations.
-- **Architectural Evaluation of Shared Neon Rate Limiter**: Adding synchronous Postgres read/write quota updates per request to `rate-limit.js` would add ~30–100ms latency per API call and trigger Neon compute/row-write churn on burst traffic without adding Redis. We therefore kept the bounded in-memory limiter (conservative per-endpoint RPM + hourly Gemini budgets) and explicitly document that distributed multi-instance Vercel scale would warrant Upstash Redis later.
+- **Implemented Controls**: Neon-backed atomic counters are used when `DATABASE_URL` is available, with a bounded warm-instance fallback for rate limiting. Additional controls include per-user and global Gemini budgets, a guest trial counter, payload limits, execution timeouts, and at most three repair iterations.
+
+### 4. Durable Webhook Replay Protection (`lib/db.js`, `lib/webhook.js`)
+- `jforge_webhook_replays.delivery_id` is a PostgreSQL primary key. A single data-changing CTE removes an expired claim, cleans a bounded batch of expired rows, and inserts the new claim with `ON CONFLICT DO NOTHING`.
+- Primary-key conflict locking makes the claim atomic across concurrent Vercel instances. Only one request for a delivery ID receives a successful claim.
+- Claims expire after the signed delivery window. Expired rows are removed during subsequent claims, avoiding a separate paid queue or cache service.
+- Verification fails closed with HTTP 503 when Neon replay storage cannot be reached.
 
 ## Required Environment Variables (`.env.local` / Vercel)
-- **Active in current `.env.local`**: `GEMINI_API_KEY`, `DATABASE_URL`, `AUTH_SECRET`, `APP_API_KEY`, `WEBHOOK_SECRET`, `DEFAULT_WEBHOOK_URL`.
-- **Optional (Currently Unconfigured in `.env.local`)**: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `RESEND_API_KEY` (disabled cleanly in `/login` UI until provided).
+- `DATABASE_URL` is required for accounts, history, distributed rate limiting, and durable webhook replay protection.
+- `AUTH_SECRET`, `APP_API_KEY`, and `WEBHOOK_SECRET` reject short or placeholder values.
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `RESEND_API_KEY` enable their corresponding optional flows.

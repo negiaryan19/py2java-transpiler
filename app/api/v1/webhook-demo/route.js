@@ -7,7 +7,7 @@ import { verifyWebhookDelivery } from '../../../../lib/webhook.js';
  * POST /api/v1/webhook-demo
  * Mock Webhook Receiver Endpoint for live testing and CIA-P grading verification
  */
-export async function POST(request) {
+export async function POST(request, options = {}) {
   if (request?.headers?.get) {
     const rateLimit = checkRateLimit(request, { limit: 60, keyPrefix: 'whdemo:' });
     if (!rateLimit.allowed) {
@@ -32,10 +32,11 @@ export async function POST(request) {
     const eventType = request.headers.get('x-event-type') || payload.event || 'code.conversion.completed';
     const deliveryId = request.headers.get('x-jforge-delivery') || payload.id;
     const signature = request.headers.get('x-jforge-signature');
-    const verification = verifyWebhookDelivery({
+    const verification = await verifyWebhookDelivery({
       body: rawBody,
       signatureHeader: signature,
       deliveryId,
+      ...(options.replayStore ? { replayStore: options.replayStore } : {}),
     });
     if (!verification.valid) {
       return NextResponse.json(

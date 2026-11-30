@@ -28,6 +28,9 @@ test('Password reset: fails closed when AUTH_SECRET is absent or too short', asy
 
     process.env.AUTH_SECRET = 'too-short';
     assert.equal(isPasswordResetConfigured(), false);
+
+    process.env.AUTH_SECRET = 'REPLACE_WITH_64_CHAR_RANDOM_HEX_SECRET';
+    assert.equal(isPasswordResetConfigured(), false);
   } finally {
     if (previousSecret === undefined) delete process.env.AUTH_SECRET;
     else process.env.AUTH_SECRET = previousSecret;

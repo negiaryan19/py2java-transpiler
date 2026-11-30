@@ -1,10 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { runCodeIntelligence } from '../lib/intelligence.js';
 import { POST as intelligencePost } from '../app/api/v1/intelligence/route.js';
 import { POST as runPythonPost } from '../app/api/v1/run-python/route.js';
 import { runPythonInSandbox } from '../lib/python-sandbox.js';
 import { repairWithJavacLoop } from '../lib/compiler-repair.js';
+
+test('Landing page does not claim compilation or parity success before a user run', () => {
+  const source = fs.readFileSync(new URL('../app/components/ShowcaseViews.jsx', import.meta.url), 'utf8');
+  assert.equal(source.includes('OpenJDK 21 Compilation Verified'), false);
+  assert.equal(source.includes('CPython vs JVM Output Parity'), false);
+  assert.ok(source.includes('Compilation evidence appears after a run'));
+  assert.ok(source.includes('Compare outputs with executed test cases'));
+});
 
 test('Code Intelligence Engine: deterministic actions return structured honest outputs', async () => {
   const samplePy = 'for i in range(3):\n    print(i * 2)';

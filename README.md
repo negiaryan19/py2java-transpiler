@@ -2,11 +2,11 @@
 
 [![Next.js 16 (Turbopack)](https://img.shields.io/badge/Next.js-16%20App%20Router-black?logo=next.svg)](https://nextjs.org/)
 [![Google Gemini 2.5 Flash](https://img.shields.io/badge/Google-Gemini%202.5%20Flash-blue?logo=google)](https://aistudio.google.com/)
-[![CI / Automated Tests](https://img.shields.io/badge/Tests-48%2F48%20Passing-emerald?logo=githubactions)](https://github.com/negiaryan19/py2java-transpiler/actions)
+[![CI / Automated Tests](https://img.shields.io/badge/Tests-120%20Passing-emerald?logo=githubactions)](https://github.com/negiaryan19/py2java-transpiler/actions)
 [![Vercel Deployment](https://img.shields.io/badge/Deploy-Vercel%20Serverless-black?logo=vercel)](https://vercel.com/)
 [![Course](https://img.shields.io/badge/Course-BTIN337%20GenAI%20CIA--P%20(20M)-emerald)](#)
 
-J-Forge is a production-grade, enterprise-ready Python 3.11 to Java 17 LTS AST Transpiler and REST API Gateway designed for the **BTIN337 GenAI Applications Continuous Internal Assessment Practical (CIA-P)** examination (20 Marks).
+J-Forge is a Python-to-Java migration studio and REST API gateway for the **BTIN337 GenAI Applications Continuous Internal Assessment Practical (CIA-P)** examination (20 Marks). It has deterministic and Gemini-assisted conversion paths plus explicit verification tooling; it does not claim universal semantic equivalence.
 
 Built with the Next.js App Router, Tailwind CSS, and Google Gemini 2.5 Flash, it features a 3-theme live switcher, dual-pane synchronized code editor with AST line mapping, interactive API playground, automated compiler diagnostics (Big-O analysis), and asynchronous event-driven webhook dispatcher with constant-time HMAC-SHA256 signature verification.
 

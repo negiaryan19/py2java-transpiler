@@ -43,8 +43,8 @@ lib/                         # Core Engines & Security Primitives
 ├── webhook.js               # HMAC-SHA256 webhook signer & pinned-DNS dispatcher
 ├── security.js              # Java version allowlist, SSRF IPv4/IPv6 CIDR guard, IP extractor
 ├── auth.js & session.js     # Timing-safe API key check, HMAC session cookies, PKCE state
-├── db.js                    # Neon Postgres parameterized SQL queries
-└── rate-limit.js            # Bounded per-IP/per-key sliding-window rate limiter
+├── db.js                    # Neon persistence, atomic quotas, and webhook replay claims
+└── rate-limit.js            # Distributed counters with bounded warm-instance fallback
 ```
 
 ## 6-Stage Verification Pipeline
