@@ -39,6 +39,8 @@ service-account*.json
 
 # Vercel Deployment
 .vercel
+playwright-report/
+test-results/
 
 # macOS System Files
 .DS_Store

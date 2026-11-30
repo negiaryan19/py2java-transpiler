@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "test": "node --test tests/*.test.mjs",
+    "test:e2e": "playwright test",
     "lint": "eslint"
   },
   "dependencies": {
@@ -23,6 +24,7 @@
     "tree-sitter-python": "^0.25.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
