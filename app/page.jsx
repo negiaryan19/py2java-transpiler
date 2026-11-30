@@ -41,33 +41,6 @@ const DEFAULT_SETTINGS = {
   reducedMotion: false,
 };
 
-const INITIAL_SAMPLE_WEBHOOK = {
-  id: 'wh_ciap_init99',
-  statusCode: 200,
-  eventType: 'code.conversion.completed',
-  timestamp: '2026-11-15T10:30:00.000Z',
-  targetUrl: '/api/v1/webhook-demo',
-  headers: {
-    'Content-Type': 'application/json',
-    'User-Agent': 'JForge-Webhook-Dispatcher/1.0',
-    'X-Event-Type': 'code.conversion.completed',
-    'X-JForge-Delivery': 'wh_ciap_init99',
-  },
-  payload: {
-    id: 'wh_ciap_init99',
-    event: 'code.conversion.completed',
-    status: 'delivered',
-    created_at: '2026-11-15T10:30:00.000Z',
-    data: {
-      source_language: 'python',
-      target_language: 'java',
-      execution_time_ms: 0,
-      python_lines: 0,
-      java_preview: '// Ready',
-    },
-  },
-};
-
 function mergeSelectionIntoJavaClass(existingJava, fragment) {
   const existing = typeof existingJava === 'string' ? existingJava.trim() : '';
   const rawFrag = typeof fragment === 'string' ? fragment.trim() : '';
@@ -175,7 +148,7 @@ export default function JForgeOrchestrator() {
   const [webhookEndpointUrl, setWebhookEndpointUrl] = useState('/api/v1/webhook-demo');
   const [webhookSigningSecret, setWebhookSigningSecret] = useState('');
   const [webhookEventTopic, setWebhookEventTopic] = useState('code.conversion.completed');
-  const [webhookDeliveries, setWebhookDeliveries] = useState([INITIAL_SAMPLE_WEBHOOK]);
+  const [webhookDeliveries, setWebhookDeliveries] = useState([]);
   const [selectedWebhookIndex, setSelectedWebhookIndex] = useState(0);
 
   // Toast State
@@ -293,7 +266,7 @@ export default function JForgeOrchestrator() {
     setProgramStdin('');
     setSelfHealing(null);
     setAdditionalInstructions('');
-    setWebhookDeliveries([INITIAL_SAMPLE_WEBHOOK]);
+    setWebhookDeliveries([]);
     setSelectedWebhookIndex(0);
     setPgResponseBody('');
     setPgResponseHeaders({});

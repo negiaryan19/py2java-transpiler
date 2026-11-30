@@ -15,7 +15,7 @@ test('Auth Middleware: Rejects request with missing API key (401)', () => {
 });
 
 test('Auth Middleware: Rejects request with invalid API key (401)', () => {
-  process.env.APP_API_KEY = 'ciap-secret-key-2026';
+  process.env.APP_API_KEY = 'ciap-test-gateway-key-2026-at-least-32';
   const mockReq = {
     headers: {
       get: (header) => (header.toLowerCase() === 'x-api-key' ? 'wrong-key-xyz' : null),
@@ -33,7 +33,7 @@ test('Auth Middleware: Fails closed with 503 when APP_API_KEY is unset on server
   try {
     const mockReq = {
       headers: {
-        get: (header) => (header.toLowerCase() === 'x-api-key' ? 'ciap-secret-key-2026' : null),
+        get: (header) => (header.toLowerCase() === 'x-api-key' ? 'ciap-test-gateway-key-2026-at-least-32' : null),
       },
     };
 
@@ -46,10 +46,10 @@ test('Auth Middleware: Fails closed with 503 when APP_API_KEY is unset on server
 });
 
 test('Auth Middleware: Authorizes valid x-api-key matching configured key', () => {
-  process.env.APP_API_KEY = 'ciap-secret-key-2026';
+  process.env.APP_API_KEY = 'ciap-test-gateway-key-2026-at-least-32';
   const mockReq = {
     headers: {
-      get: (header) => (header.toLowerCase() === 'x-api-key' ? 'ciap-secret-key-2026' : null),
+      get: (header) => (header.toLowerCase() === 'x-api-key' ? 'ciap-test-gateway-key-2026-at-least-32' : null),
     },
   };
 
@@ -58,10 +58,10 @@ test('Auth Middleware: Authorizes valid x-api-key matching configured key', () =
 });
 
 test('Auth Middleware: Authorizes valid Bearer token in Authorization header', () => {
-  process.env.APP_API_KEY = 'ciap-secret-key-2026';
+  process.env.APP_API_KEY = 'ciap-test-gateway-key-2026-at-least-32';
   const mockReq = {
     headers: {
-      get: (header) => (header.toLowerCase() === 'authorization' ? 'Bearer ciap-secret-key-2026' : null),
+      get: (header) => (header.toLowerCase() === 'authorization' ? 'Bearer ciap-test-gateway-key-2026-at-least-32' : null),
     },
   };
 

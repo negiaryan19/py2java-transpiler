@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { POST } from '../app/api/v1/convert/route.js';
 
 test('Enterprise Framework: Transpiles FastAPI controller into Spring Boot 3 REST annotations', async () => {
-  process.env.APP_API_KEY = 'ciap-secret-key-2026';
+  process.env.APP_API_KEY = 'ciap-test-gateway-key-2026-at-least-32';
 
   const fastApiCode = `from fastapi import FastAPI
 from pydantic import BaseModel
@@ -22,7 +22,7 @@ def create_item(item: Item):
     headers: {
       get: (h) => {
         const lower = h.toLowerCase();
-        if (lower === 'x-api-key') return 'ciap-secret-key-2026';
+        if (lower === 'x-api-key') return 'ciap-test-gateway-key-2026-at-least-32';
         if (lower === 'content-type') return 'application/json';
         return null;
       },
@@ -52,7 +52,7 @@ def create_item(item: Item):
 });
 
 test('Enterprise Framework: Transpiles Pydantic schema into Java 17 immutable record', async () => {
-  process.env.APP_API_KEY = 'ciap-secret-key-2026';
+  process.env.APP_API_KEY = 'ciap-test-gateway-key-2026-at-least-32';
 
   const pydanticCode = `from pydantic import BaseModel
 
@@ -67,7 +67,7 @@ def is_user_active(user: UserAccount) -> bool:
     headers: {
       get: (h) => {
         const lower = h.toLowerCase();
-        if (lower === 'x-api-key') return 'ciap-secret-key-2026';
+        if (lower === 'x-api-key') return 'ciap-test-gateway-key-2026-at-least-32';
         if (lower === 'content-type') return 'application/json';
         return null;
       },

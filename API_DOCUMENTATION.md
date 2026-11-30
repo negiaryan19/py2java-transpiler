@@ -1,48 +1,50 @@
-# J-Forge V2 REST API Documentation
+# J-Forge V2 API
 
-Machine-readable specification: `GET /api/v1/openapi.json` (OpenAPI `3.1.0`).
+## Authentication
 
-## Gateway Platform Endpoints (15 Routes)
+Protected `/api/v1/*` routes accept `x-api-key: <APP_API_KEY>` or `Authorization: Bearer <APP_API_KEY>`. The configured key must be 32+ characters. Missing server configuration returns 503; missing/invalid caller credentials return 401.
 
-| Method | Path | Auth | Rate Limit | Summary |
-|---|---|---|---|---|
-| `POST` | `/api/v1/convert` | `x-api-key` / Bearer | 60 req/min | Transpile Python -> Java, AST cache (`X-Cache`), self-healing headers, optional signed webhook |
-| `POST` | `/api/v1/explain` | `x-api-key` / Bearer | Rate-limited | Static Big-O heuristics, memory model & control-flow diagnostics |
-| `POST` | `/api/v1/ast-diff` | `x-api-key` / Bearer | Rate-limited | Cross-language tree-sitter Python & Java AST alignment pairs |
-| `POST` | `/api/v1/analyze` | Public | 30 req/min | Construct compatibility, Python dependency mapping, quality audit & AST node summary |
-| `POST` | `/api/v1/verify` | Public | 12 req/min | Executes CPython 3.13 + OpenJDK 21 via Wandbox and compares stdout parity |
-| `POST` | `/api/v1/repair` | Public | 8 req/min | Bounded `javac` diagnostic repair loop (max 3 iterations) |
-| `POST` | `/api/v1/run-python` | Public | 15 req/min | Isolated CPython 3.13 execution sandbox |
-| `POST` | `/api/v1/run-java` | Public | 15 req/min | Isolated OpenJDK 21 compile & execution sandbox |
-| `POST` | `/api/v1/intelligence` | Public | 20 req/min | Code Review, Optimizer, Debugger, Javadoc generator, Assistant Q&A |
-| `POST` | `/api/v1/projects/migrate` | Public | 10 req/min | Multi-file migration (1–15 files) returning import graph, entrypoints, `pom.xml` & `.java` sources |
-| `POST` | `/api/v1/import-github` | Public | Rate-limited | Fetches public GitHub Python files into workspace |
-| `POST` | `/api/v1/webhook-verify` | Public | — | Constant-time HMAC-SHA256 signature verification |
-| `POST` | `/api/v1/webhook-demo` | Public | — | Local webhook evaluation receiver |
-| `GET` | `/api/v1/health` | Public | — | Health check, engine status, security audit & route catalog |
-| `GET` | `/api/v1/metrics` | Public | — | Prometheus OpenMetrics (`text/plain`) telemetry |
+## Route catalog
 
-*(Plus `GET /api/v1/openapi.json` returning the full schema JSON.)*
+| Method | Route | Purpose | Auth |
+|---|---|---|---|
+| POST | `/api/v1/convert` | Python-to-Java conversion and optional webhook | API key |
+| POST | `/api/v1/analyze` | Compatibility, dependencies, quality, AST summary | No |
+| POST | `/api/v1/ast-diff` | Python/Java structural alignment | API key |
+| POST | `/api/v1/explain` | Static explanation and diagnostics | API key |
+| POST | `/api/v1/import-github` | Import a public GitHub source file with host restrictions | No |
+| POST | `/api/v1/intelligence` | Bounded code intelligence actions | No; server policy limits Gemini |
+| POST | `/api/v1/projects/migrate` | Multi-file Maven/Gradle project generation | No |
+| POST | `/api/v1/run-python` | CPython execution through Wandbox | No |
+| POST | `/api/v1/run-java` | OpenJDK compilation/execution through Wandbox | No |
+| POST | `/api/v1/verify` | Dual-runtime output comparison | No |
+| POST | `/api/v1/repair` | Bounded compiler-driven Java repair | No |
+| POST | `/api/v1/webhook-demo` | Signed demo receiver with freshness/replay checks | HMAC headers |
+| POST | `/api/v1/webhook-verify` | Verify a caller-supplied or server-secret signature | No signing oracle |
+| GET | `/api/v1/health` | Runtime configuration/route health metadata | No |
+| GET | `/api/v1/metrics` | Process-local OpenMetrics exposition | No |
+| GET | `/api/v1/openapi.json` | OpenAPI 3.1 document | No |
 
-## Examples
+Authentication and history routes are documented by their resource names under `/api/auth/*` and `/api/history`.
 
-### 1. Analyze Compatibility & Dependencies (`POST /api/v1/analyze`)
-```bash
-curl -s -X POST http://localhost:3000/api/v1/analyze \
-  -H "Content-Type: application/json" \
-  -d '{"python_code":"import math\ndef area(r):\n    return math.pi * r * r\nprint(area(2))"}'
-```
+## Conversion contract
 
-### 2. Multi-File Maven Migration (`POST /api/v1/projects/migrate`)
-```bash
-curl -s -X POST http://localhost:3000/api/v1/projects/migrate \
-  -H "Content-Type: application/json" \
-  -d '{"java_version":"21","files":[{"path":"main.py","content":"import utils\nprint(utils.add(2,3))"},{"path":"utils.py","content":"def add(a,b):\n return a+b"}]}'
-```
+Required body field: `python_code`. Optional fields: `java_version` (11/17/21), `webhook_url`, `gemini_api_key`, and `bypass_cache`.
 
-### 3. Semantic Verification (`POST /api/v1/verify`)
-```bash
-curl -s -X POST http://localhost:3000/api/v1/verify \
-  -H "Content-Type: application/json" \
-  -d '{"python_code":"print(7 // 2)","java_code":"package com.jforge.ciap;\npublic class Solution { public static void main(String[] a){ System.out.println(Math.floorDiv(7, 2)); } }"}'
-```
+Input is rejected when empty, over 25,000 characters, malformed Python, or detected as Java/C++. A 200 conversion response confirms generation plus static structure checks. It does not confirm javac, execution, or semantic parity; those results come from `/verify` or execution routes.
+
+## Webhook contract
+
+Deliveries use timestamp, delivery ID, and HMAC-SHA256 headers. Verification rejects malformed/stale timestamps and duplicate delivery IDs. Server-derived signatures are redacted from public reports. External targets require HTTPS, public resolved addresses, pinned DNS for the connection, no redirects, and a timeout.
+
+## Error model
+
+- 400 invalid JSON/input/version/language
+- 401 missing or invalid credentials/signature
+- 403 cross-origin or policy denial
+- 413 bounded payload exceeded
+- 429 rate limit
+- 500 internal/provider processing error
+- 503 required server configuration/storage unavailable
+
+The canonical machine-readable schema is served at `/api/v1/openapi.json`.

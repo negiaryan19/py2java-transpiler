@@ -19,10 +19,10 @@ test('Diagnostics Route: Returns 401 when x-api-key is missing', async () => {
 });
 
 test('Diagnostics Route: Returns 400 when python_code is empty', async () => {
-  process.env.APP_API_KEY = 'ciap-secret-key-2026';
+  process.env.APP_API_KEY = 'ciap-test-gateway-key-2026-at-least-32';
   const req = {
     headers: {
-      get: (h) => (h.toLowerCase() === 'x-api-key' ? 'ciap-secret-key-2026' : null),
+      get: (h) => (h.toLowerCase() === 'x-api-key' ? 'ciap-test-gateway-key-2026-at-least-32' : null),
     },
     json: async () => ({ python_code: '   ' }),
   };
@@ -34,10 +34,10 @@ test('Diagnostics Route: Returns 400 when python_code is empty', async () => {
 });
 
 test('Diagnostics Route: Returns 200 with Big-O complexity & memory model analysis', async () => {
-  process.env.APP_API_KEY = 'ciap-secret-key-2026';
+  process.env.APP_API_KEY = 'ciap-test-gateway-key-2026-at-least-32';
   const req = {
     headers: {
-      get: (h) => (h.toLowerCase() === 'x-api-key' ? 'ciap-secret-key-2026' : null),
+      get: (h) => (h.toLowerCase() === 'x-api-key' ? 'ciap-test-gateway-key-2026-at-least-32' : null),
     },
     json: async () => ({
       python_code: 'for i in range(10):\n    print(i)',

@@ -90,6 +90,9 @@ export default function CodeComparisonPage() {
       </header>
 
       <div className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6">
+        <p className="mb-3 text-xs font-mono t-subtle px-3 py-2">
+          Demonstration sample — mappings below are static heuristics and do not represent compiler verification.
+        </p>
         <CodeComparisonView pythonCode={pythonCode} javaCode={DEFAULT_JAVA} onEditPython={setPythonCode} />
       </div>
     </main>

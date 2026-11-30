@@ -12,8 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP_API_KEY: ci-ephemeral-test-gateway-key
-  WEBHOOK_SECRET: ci-ephemeral-test-webhook-secret
+  APP_API_KEY: ci-ephemeral-test-gateway-key-32-chars
+  WEBHOOK_SECRET: ci-ephemeral-test-webhook-secret-32-chars
 
 jobs:
   lint:
@@ -119,3 +119,19 @@ jobs:
       - run: npm run build
         env:
           GEMINI_API_KEY: placeholder-ci-key
+
+  browser-smoke:
+    name: 9. Browser smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+        env:
+          GEMINI_API_KEY: placeholder-ci-key
+      - run: npm run test:e2e
