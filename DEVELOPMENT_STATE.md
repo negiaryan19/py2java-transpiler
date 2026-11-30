@@ -54,9 +54,10 @@ P1 — conversion, compilation, execution, and evidence quality. P0 remains appr
 
 ## Current branch and next action
 
-- Branch: `fix/p0-acceptance`, created from verified remote `main` commit `5637d14`.
-- Latest milestone: all 14 P0 acceptance items have implementation and verification evidence; final merge and production deployment are approval-gated.
-- Next independent engineering milestone: audit the conversion, compilation, execution, comparison, repair, passport, and benchmark pipeline for P1.
+- Branch: `feat/p1-verification-engine`, stacked on `fix/p0-acceptance` while PR #5 awaits merge approval.
+- Latest milestone: dead-code/dependency audit, source-language validation, structured compiler evidence, explanation formatting, and recursion-analysis correction.
+- Current preview: `https://py2java-transpiler-na15o6vb6-error406.vercel.app` (`READY`, protected by Vercel authentication).
+- Next release action: merge PR #5 with owner approval, retarget PR #6 to `main`, rerun CI, and approve production deployment.
 
 ## P1 engine audit
 
@@ -65,4 +66,7 @@ P1 — conversion, compilation, execution, and evidence quality. P0 remains appr
 - Conversion Passport JSON and Markdown preserve the observed compiler runtime, execution provider, raw compiler error, and structured diagnostics.
 - Python-only conversion, analysis, verification, repair, intelligence, and execution entry points reject high-confidence Java/C++ input instead of producing misleading output.
 - Explanation output renders common Markdown structure safely as React elements, and Code Analysis tabs expose explicit selected and empty/error states.
+- Removed the unreachable legacy Monaco AST viewer and its supporting components; the active AST experience is `app/components/CodeComparisonView.jsx`.
+- Removed two unreferenced server actions superseded by `/api/v1/explain`, `/api/v1/ast-diff`, and the active intelligence workflow.
+- Corrected recursion analysis so a function declaration or a later top-level call is not misreported as self-recursion.
 - API and health descriptions identify the remote provider accurately. A dedicated hardened execution-worker service remains a separate infrastructure milestone and must stay disabled until such infrastructure exists.

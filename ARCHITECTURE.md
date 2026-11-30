@@ -1,7 +1,7 @@
 # J-Forge V2 Architecture
 
 ## Overview
-J-Forge V2 is a Next.js 16 (App Router + Turbopack) modular monolith combining deterministic Python-to-Java static analysis, Google Gemini 2.5 Flash synthesis (`@google/genai`), real Java/Python isolated sandbox execution via Wandbox (`CPython 3.13` and `OpenJDK 21`), bounded compiler self-healing, and Postgres/local persistence.
+J-Forge V2 is a Next.js 16 (App Router + Turbopack) modular monolith combining deterministic Python-to-Java static analysis, Google Gemini 2.5 Flash synthesis (`@google/genai`), remote Java/Python execution through Wandbox (`CPython 3.13` and `OpenJDK 21`), bounded compiler self-healing, and Postgres/local persistence. Wandbox is an external execution provider, not a J-Forge-owned hardened isolation boundary.
 
 ## Modular Layers
 

@@ -42,15 +42,10 @@ py2java-transpiler/
 │   │   ├── TranspilerStudio.jsx      # Dual-pane code editor (Python -> Java) + Maven pom.xml
 │   │   ├── ApiPlayground.jsx         # Interactive REST client for testing POST /api/v1/convert
 │   │   ├── WebhookInspector.jsx      # Live event logs, HTTP status & HMAC Verifier
-│   │   ├── DocumentationView.jsx     # CIA-P rubric compliance, .env generator, cURL docs
 │   │   └── AstTypeBar.jsx            # AST syntax mapping indicators
 │   ├── globals.css                   # Tailwind v4 directives and theme variables
 │   ├── layout.jsx                    # Root layout with metadata and fonts
-│   └── page.jsx                      # Main client page orchestrating the 4 views
-├── components/
-│   ├── ASTDiffViewer.jsx             # Dual Monaco editors with synchronized hover mapping
-│   ├── ASTLegend.jsx                 # Visual alignment confidence status bar
-│   └── ExplanationDrawer.jsx         # Slide-in type, memory & safety inspector
+│   └── page.jsx                      # Main client page orchestrating workspace views
 ├── lib/
 │   ├── ast-aligner.js                # Cross-language AST semantic node alignment engine
 │   ├── ast-parser.js                 # Tree-sitter AST parser for Python 3.11 & Java 17 LTS
@@ -94,13 +89,13 @@ py2java-transpiler/
 
 | Requirement | Description | Implementation Status | Component / File |
 |:---|:---|:---:|:---|
-| **1. Application Development** | Python 3.11 to Java 17 LTS dual-pane studio with dynamic AST pill mappings and 6 presets. | **READY (100%)** | `app/components/TranspilerStudio.jsx`, `AstTypeBar.jsx` |
-| **2. Vercel Hosting** | Deployable on Vercel Serverless / Edge with zero external runtime dependencies. | **READY (100%)** | `next.config.mjs`, `package.json` |
-| **3. Direct Gemini API** | Uses Google Gemini 1.5 Flash via `@google/genai` with deterministic temperature (0.1). | **READY (100%)** | `lib/gemini.js` |
-| **4. Exported REST API** | `POST /api/v1/convert` accepting `{ python_code, webhook_url }` with standard JSON responses. | **READY (100%)** | `app/api/v1/convert/route.js` |
-| **5. Webhook Notifications** | Asynchronous HTTP POST event dispatching with HMAC signature headers & 6s timeout. | **READY (100%)** | `lib/webhook.js`, `app/components/WebhookInspector.jsx` |
-| **6. API Key Authentication** | Protected endpoint using `x-api-key` header middleware returning HTTP 401 on failure. | **READY (100%)** | `lib/auth.js` |
-| **7. Zero Hardcoded Keys** | All API keys and secrets stored strictly in `.env.local` and loaded via `process.env`. | **READY (100%)** | `.env.example`, `.env.local`, `.gitignore` |
+| **1. Application Development** | Python-to-Java 21 dual-pane studio with AST mapping and evidence-based verification. | **Implemented** | `app/components/TranspilerStudio.jsx`, `AstTypeBar.jsx` |
+| **2. Vercel Hosting** | Deployable on Vercel with Neon persistence and remote Wandbox execution configured as external services. | **Preview verified** | `next.config.mjs`, `package.json`, `DEPLOYMENT.md` |
+| **3. Direct Gemini API** | Uses Google Gemini 2.5 Flash via `@google/genai` with a deterministic fallback when unavailable. | **Implemented** | `lib/gemini.js` |
+| **4. Exported REST API** | `POST /api/v1/convert` accepts `{ python_code, webhook_url }` and returns structured JSON. | **Implemented** | `app/api/v1/convert/route.js` |
+| **5. Webhook Notifications** | HTTP POST delivery with HMAC, timestamp freshness, durable replay claims, SSRF controls, and a 6-second timeout. | **Implemented** | `lib/webhook.js`, `app/components/WebhookInspector.jsx` |
+| **6. API Key Authentication** | Protected endpoint using `x-api-key` or Bearer authentication and HTTP 401 on invalid credentials. | **Implemented** | `lib/auth.js` |
+| **7. Secret Handling** | Sensitive configuration is loaded from environment variables, validated for strength/placeholders, and scanned before release. | **Implemented** | `.env.example`, `lib/env.js`, `SECURITY.md` |
 
 ---
 
@@ -166,8 +161,8 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
   "http_code": 200,
   "event": "code.conversion.completed",
   "timestamp": "2026-11-15T12:00:00.000Z",
-  "engine": "gemini-1.5-flash",
-  "summary": "Synthesized via Google Gemini 1.5 Flash API (Java 17 LTS).",
+  "engine": "gemini-2.5-flash",
+  "summary": "Synthesized via Google Gemini 2.5 Flash API (Java 17 LTS).",
   "data": {
     "source_language": "python",
     "target_language": "java",
