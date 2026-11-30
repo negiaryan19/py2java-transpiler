@@ -69,4 +69,5 @@ P1 — conversion, compilation, execution, and evidence quality. P0 remains appr
 - Removed the unreachable legacy Monaco AST viewer and its supporting components; the active AST experience is `app/components/CodeComparisonView.jsx`.
 - Removed two unreferenced server actions superseded by `/api/v1/explain`, `/api/v1/ast-diff`, and the active intelligence workflow.
 - Corrected recursion analysis so a function declaration or a later top-level call is not misreported as self-recursion.
+- Replaced the health endpoint's unconditional hardcoded-key claim with accurate secret-validation and release-scan metadata.
 - API and health descriptions identify the remote provider accurately. A dedicated hardened execution-worker service remains a separate infrastructure milestone and must stay disabled until such infrastructure exists.
