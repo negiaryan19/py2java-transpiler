@@ -138,14 +138,14 @@ export default function CodeComparisonView({
             <span>Code Comparison</span>
           </h1>
           <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-            Side-by-side view of your Python source and generated Java code with line and construct explanations.
+            Side-by-side Python and Java with heuristic construct explanations.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="text-xs font-mono px-2.5 py-1 t-subtle flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-            <span>{mappings.length} constructs matched</span>
+            <span>{mappings.length} heuristic mappings detected</span>
           </span>
           {onRunConvert && (
             <button
@@ -164,7 +164,7 @@ export default function CodeComparisonView({
       {mappings.length > 0 && (
         <div className="t-surface p-3.5 space-y-2.5">
           <p className="text-[11px] font-mono font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-            Click any construct to inspect how Python converted to Java
+            Click any construct to inspect a possible Python-to-Java mapping
           </p>
           <div className="flex flex-wrap gap-2">
             {mappings.map((m, idx) => {
@@ -213,7 +213,7 @@ export default function CodeComparisonView({
           <div className="t-surface p-3.5 space-y-1">
             <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-emerald-600">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Compile-Time Safety</span>
+              <span>Potential Compile-Time Safety</span>
             </div>
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               {activeMapping.safety}

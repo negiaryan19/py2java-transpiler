@@ -125,7 +125,7 @@ export async function GET() {
           },
           responses: {
             '200': {
-              description: 'Code successfully transpiled with AST caching and self-healing verification',
+              description: 'Code transpiled with AST caching and static structural self-healing checks; compilation and execution require the verification endpoints',
               headers: {
                 'X-Cache': { schema: { type: 'string', example: 'HIT' } },
                 'X-Self-Healing-Passes': { schema: { type: 'string', example: '0' } },
