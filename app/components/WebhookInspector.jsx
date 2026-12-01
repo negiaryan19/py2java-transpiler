@@ -32,6 +32,24 @@ export default function WebhookInspector({
 
   const [verificationResult, setVerificationResult] = useState(null);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [isTriggering, setIsTriggering] = useState(false);
+  const [dispatchError, setDispatchError] = useState('');
+
+  const handleManualDispatch = async () => {
+    if (isTriggering) return;
+    setIsTriggering(true);
+    setDispatchError('');
+    try {
+      const result = await onTriggerManualWebhook?.();
+      if (result && result.ok === false) {
+        setDispatchError(result.error || 'Webhook dispatch rejected (sign in required for authenticated webhook tests).');
+      }
+    } catch (err) {
+      setDispatchError(err?.message || 'Webhook dispatch failed.');
+    } finally {
+      setIsTriggering(false);
+    }
+  };
 
   const handleVerify = async (tamper = false) => {
     if (!selectedWebhook) return;
@@ -109,11 +127,12 @@ export default function WebhookInspector({
 
           <div className="flex items-center gap-2">
             <button
-              onClick={onTriggerManualWebhook}
-              className="t-btn-primary px-3.5 py-1.5 text-xs font-mono flex items-center gap-2 cursor-pointer"
+              onClick={handleManualDispatch}
+              disabled={isTriggering}
+              className="t-btn-primary px-3.5 py-1.5 text-xs font-mono flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
-              <Send className="w-3.5 h-3.5" />
-              <span>Trigger Webhook Event</span>
+              {isTriggering ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              <span>{isTriggering ? 'Dispatching...' : 'Trigger Webhook Event'}</span>
             </button>
             <button
               onClick={onClearLogs}
@@ -123,6 +142,12 @@ export default function WebhookInspector({
             </button>
           </div>
         </div>
+
+        {dispatchError && (
+          <div role="alert" className="p-2.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono">
+            {dispatchError}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-xs">
           <div>

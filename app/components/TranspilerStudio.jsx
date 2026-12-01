@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useMemo, useState } from 'react';
+import React, { useRef, useMemo, useState, useEffect } from 'react';
 import {
   Zap,
   Loader2,
@@ -41,6 +41,7 @@ import {
   Bookmark,
 } from 'lucide-react';
 import AstTypeBar from './AstTypeBar';
+import MarkdownContent from './MarkdownContent';
 import { PythonLogo, JavaLogo } from './LanguageLogos';
 import { generateJUnitTestSuite } from '../../lib/junit-generator';
 import { buildJavaProjectFiles, buildZipBytes } from '../../lib/zip-export';
@@ -50,45 +51,6 @@ import {
   analyzeCodeQuality,
   buildConversionPassport,
 } from '../../lib/compatibility';
-
-function renderInlineMarkdown(text, keyPrefix) {
-  return String(text).split(/(`[^`]+`|\*\*[^*]+\*\*)/g).filter(Boolean).map((part, index) => {
-    const key = `${keyPrefix}-${index}`;
-    if (part.startsWith('**') && part.endsWith('**')) return <strong key={key}>{part.slice(2, -2)}</strong>;
-    if (part.startsWith('`') && part.endsWith('`')) return <code key={key} className="px-1 py-0.5 rounded t-subtle font-mono">{part.slice(1, -1)}</code>;
-    return <React.Fragment key={key}>{part}</React.Fragment>;
-  });
-}
-
-function FormattedExplanation({ text }) {
-  const lines = String(text || '').replace(/\r/g, '').split('\n');
-  const parsedLines = lines.reduce((state, rawLine, index) => {
-    if (rawLine.trim().startsWith('```')) {
-      return { ...state, inCode: !state.inCode };
-    }
-    return {
-      inCode: state.inCode,
-      items: [...state.items, { rawLine, index, inCode: state.inCode }],
-    };
-  }, { inCode: false, items: [] }).items;
-  return (
-    <div className="p-3 rounded t-surface space-y-1.5 leading-relaxed">
-      {parsedLines.map(({ rawLine, index, inCode }) => {
-        const line = rawLine.trimEnd();
-        if (inCode) return <pre key={index} className="px-2 py-1 overflow-x-auto font-mono t-subtle whitespace-pre-wrap">{rawLine}</pre>;
-        if (!line.trim()) return <div key={index} className="h-1" />;
-        if (/^---+$/.test(line.trim())) return <hr key={index} className="border-[var(--border-color)] my-2" />;
-        const heading = line.match(/^(#{1,4})\s+(.+)$/);
-        if (heading) return <h4 key={index} className="font-semibold text-sm pt-1">{renderInlineMarkdown(heading[2], `h-${index}`)}</h4>;
-        const bullet = line.match(/^\s*[-*]\s+(.+)$/);
-        if (bullet) return <div key={index} className="flex gap-2 pl-2"><span aria-hidden="true">•</span><span>{renderInlineMarkdown(bullet[1], `b-${index}`)}</span></div>;
-        const numbered = line.match(/^\s*(\d+)[.)]\s+(.+)$/);
-        if (numbered) return <div key={index} className="flex gap-2 pl-2"><span className="font-mono">{numbered[1]}.</span><span>{renderInlineMarkdown(numbered[2], `n-${index}`)}</span></div>;
-        return <p key={index}>{renderInlineMarkdown(line, `p-${index}`)}</p>;
-      })}
-    </div>
-  );
-}
 
 export default function TranspilerStudio({
   conversionTitle = 'Untitled conversion',
@@ -145,6 +107,8 @@ export default function TranspilerStudio({
   history = [],
   onRestoreHistory = () => {},
   onToggleAssistant = () => {},
+  transpileError = '',
+  onNotify = () => {},
 }) {
   const [drawerTab, setDrawerTab] = useState('console');
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
@@ -159,6 +123,7 @@ export default function TranspilerStudio({
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
   const [githubInputOpen, setGithubInputOpen] = useState(false);
   const [githubUrl, setGithubUrl] = useState('');
+  const [githubError, setGithubError] = useState('');
   const [isImportingGithub, setIsImportingGithub] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
@@ -175,6 +140,8 @@ export default function TranspilerStudio({
   const [javaRunResult, setJavaRunResult] = useState(null);
   const [isRunningJava, setIsRunningJava] = useState(false);
   const [aiExplanation, setAiExplanation] = useState('');
+  const [intelError, setIntelError] = useState('');
+  const [lastIntelAction, setLastIntelAction] = useState('');
   const [generatedUnitTest, setGeneratedUnitTest] = useState('');
   const [intelLoadingAction, setIntelLoadingAction] = useState('');
   const [pendingAiJavaPatch, setPendingAiJavaPatch] = useState(null);
@@ -193,9 +160,25 @@ export default function TranspilerStudio({
   const javaGutterRef = useRef(null);
   const splitContainerRef = useRef(null);
 
+  useEffect(() => {
+    const onEscape = (e) => {
+      if (e.key !== 'Escape') return;
+      setExportMenuOpen(false);
+      setAiMenuOpen(false);
+      setRunMenuOpen(false);
+      setRecentMenuOpen(false);
+      setShortcutsModalOpen(false);
+    };
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
+  }, []);
+
   // Derived compatibility, dependency, and static quality analyses
   const compatibilityReport = useMemo(() => analyzePythonCompatibility(pythonCode), [pythonCode]);
-  const dependencyMappings = useMemo(() => detectPythonDependencies(pythonCode), [pythonCode]);
+  const dependencyMappings = useMemo(
+    () => (compatibilityReport.status === 'invalid_source' ? [] : detectPythonDependencies(pythonCode)),
+    [pythonCode, compatibilityReport.status]
+  );
   const qualityReport = useMemo(
     () => analyzeCodeQuality({ pythonCode, javaCode }),
     [pythonCode, javaCode]
@@ -323,11 +306,29 @@ export default function TranspilerStudio({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ python_code: pythonCode, stdin: programStdin }),
+        signal: AbortSignal.timeout(25000),
       });
-      const data = await res.json();
-      setPythonRunResult(data);
-    } catch {
-      setPythonRunResult({ ok: false, exitCode: 1, stdout: '', stderr: 'Failed to contact Python sandbox.' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.ok === false) {
+        const errMsg = data?.error || data?.stderr || `Python execution rejected (HTTP ${res.status}).`;
+        setPythonRunResult({
+          ok: false,
+          exitCode: 1,
+          stdout: '',
+          stderr: data?.stderr || '',
+          error: errMsg,
+          sandboxUnavailable: Boolean(data?.sandboxUnavailable),
+        });
+        onNotify(errMsg);
+      } else {
+        setPythonRunResult(data);
+      }
+    } catch (err) {
+      const errMsg = err?.name === 'TimeoutError'
+        ? 'Python sandbox request timed out after 25s.'
+        : 'Failed to contact Python sandbox.';
+      setPythonRunResult({ ok: false, exitCode: 1, stdout: '', stderr: errMsg, error: errMsg, sandboxUnavailable: true });
+      onNotify(errMsg);
     } finally {
       setIsRunningPython(false);
     }
@@ -343,11 +344,30 @@ export default function TranspilerStudio({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ java_code: javaCode, stdin: programStdin }),
+        signal: AbortSignal.timeout(28000),
       });
-      const data = await res.json();
-      setJavaRunResult(data);
-    } catch {
-      setJavaRunResult({ ok: false, exitCode: 1, stdout: '', stderr: 'Failed to contact OpenJDK 21 sandbox.', compilerError: '' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || (data?.ok === false && data?.error && !data?.compilerError)) {
+        const errMsg = data?.error || `Java execution rejected (HTTP ${res.status}).`;
+        setJavaRunResult({
+          ok: false,
+          exitCode: 1,
+          stdout: '',
+          stderr: '',
+          compilerError: data?.compilerError || errMsg,
+          error: errMsg,
+          sandboxUnavailable: Boolean(data?.sandboxUnavailable),
+        });
+        onNotify(errMsg);
+      } else {
+        setJavaRunResult(data);
+      }
+    } catch (err) {
+      const errMsg = err?.name === 'TimeoutError'
+        ? 'Java sandbox request timed out after 28s.'
+        : 'Failed to contact OpenJDK 21 sandbox.';
+      setJavaRunResult({ ok: false, exitCode: 1, stdout: '', stderr: errMsg, compilerError: '', error: errMsg, sandboxUnavailable: true });
+      onNotify(errMsg);
     } finally {
       setIsRunningJava(false);
     }
@@ -356,8 +376,10 @@ export default function TranspilerStudio({
   const handleRunIntelligence = async (action) => {
     if (!pythonCode?.trim() || intelLoadingAction) return;
     setIntelLoadingAction(action);
+    setLastIntelAction(action);
     setAiMenuOpen(false);
     setPendingAiJavaPatch(null);
+    setIntelError('');
     try {
       const res = await fetch('/api/v1/intelligence', {
         method: 'POST',
@@ -372,21 +394,38 @@ export default function TranspilerStudio({
           compatibility_report: compatibilityReport,
           java_version: javaTargetVersion.replace(/[^0-9]/g, '') || '21',
         }),
+        signal: AbortSignal.timeout(25000),
       });
-      const data = await res.json();
-      if (data?.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok) {
         setDrawerCollapsed(false);
         if (data.explanation) {
           setAiExplanation(data.explanation);
           setDrawerTab('explanation');
+          onNotify('Analysis explanation ready');
         } else if (action === 'generate-tests' && data.testCode) {
           setGeneratedUnitTest(data.testCode);
           setDrawerTab('tests');
+          onNotify('JUnit 5 test suite generated');
         } else if (data.javaCode) {
-          // Preview/Apply/Reject workflow instead of opaque silent overwrite
           setPendingAiJavaPatch({ action, javaCode: data.javaCode });
+          onNotify(`Preview ready for '${action}' — click Apply Change`);
         }
+      } else {
+        const errMsg = data?.error || data?.message || `Action '${action}' failed (HTTP ${res.status}).`;
+        setIntelError(errMsg);
+        setDrawerCollapsed(false);
+        setDrawerTab(action === 'generate-tests' ? 'tests' : 'explanation');
+        onNotify(errMsg);
       }
+    } catch (err) {
+      const errMsg = err?.name === 'TimeoutError'
+        ? `Request for '${action}' timed out after 25s. Please retry.`
+        : `Unable to reach intelligence service for '${action}'.`;
+      setIntelError(errMsg);
+      setDrawerCollapsed(false);
+      setDrawerTab(action === 'generate-tests' ? 'tests' : 'explanation');
+      onNotify(errMsg);
     } finally {
       setIntelLoadingAction('');
     }
@@ -408,9 +447,9 @@ export default function TranspilerStudio({
           selected_code: sel,
           java_version: javaTargetVersion.replace(/[^0-9]/g, '') || '21',
         }),
+        signal: AbortSignal.timeout(25000),
       });
-      const intelData = await res.json();
-      // Also run dedicated partial conversion via transpile endpoint
+      const intelData = await res.json().catch(() => ({}));
       const actionRes = await fetch('/api/v1/intelligence', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -421,8 +460,21 @@ export default function TranspilerStudio({
           selected_code: sel,
           java_version: javaTargetVersion.replace(/[^0-9]/g, '') || '21',
         }),
+        signal: AbortSignal.timeout(25000),
       });
-      const codeData = await actionRes.json();
+      const codeData = await actionRes.json().catch(() => ({}));
+      if (!actionRes.ok || !codeData?.ok) {
+        const errMsg = codeData?.error || intelData?.error || `Selection conversion failed (HTTP ${actionRes.status}).`;
+        setSelectionJavaResult({
+          selectedPython: sel,
+          explanation: '',
+          javaFragment: '',
+          error: errMsg,
+          standaloneNote: 'Rejected',
+        });
+        onNotify(errMsg);
+        return;
+      }
       const selCtx = codeData?.selectionContext || {};
       const notes = [];
       if (selCtx.hasUnsupported && Array.isArray(selCtx.unsupportedWarnings) && selCtx.unsupportedWarnings.length > 0) {
@@ -436,19 +488,22 @@ export default function TranspilerStudio({
       }
       setSelectionJavaResult({
         selectedPython: sel,
-        explanation: intelData?.explanation || '',
-        javaFragment: codeData?.javaCode || '// Enable GEMINI_API_KEY for full selection conversion.',
+        explanation: intelData?.ok ? intelData.explanation || '' : '',
+        javaFragment: codeData?.javaCode || '',
         standaloneNote: notes.length > 0 ? notes.join(' · ') : 'Self-contained block.',
         hasUnsupported: Boolean(selCtx.hasUnsupported),
         externalVariables: selCtx.externalVariables || [],
       });
     } catch {
+      const errMsg = 'Selection conversion request failed or timed out.';
       setSelectionJavaResult({
         selectedPython: sel,
-        explanation: 'Selection conversion failed.',
+        explanation: '',
         javaFragment: '',
+        error: errMsg,
         standaloneNote: 'Error',
       });
+      onNotify(errMsg);
     } finally {
       setIsConvertingSelection(false);
     }
@@ -456,20 +511,35 @@ export default function TranspilerStudio({
 
   const handleImportGithubUrl = async () => {
     const clean = githubUrl.trim();
-    if (!clean) return;
+    if (!clean) {
+      setGithubError('Enter a public GitHub .py file URL first.');
+      return;
+    }
     setIsImportingGithub(true);
+    setGithubError('');
     try {
       const res = await fetch('/api/v1/import-github', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: clean }),
+        signal: AbortSignal.timeout(12000),
       });
-      const data = await res.json();
-      if (data?.ok && data.code) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok && data.code) {
         setPythonCode(data.code);
         setGithubInputOpen(false);
         setGithubUrl('');
+        setGithubError('');
+        onNotify('Imported file from GitHub');
+      } else {
+        const errMsg = data?.error || `GitHub import failed (HTTP ${res.status}).`;
+        setGithubError(errMsg);
+        onNotify(errMsg);
       }
+    } catch {
+      const errMsg = 'Failed to fetch GitHub URL. Check URL or network connection.';
+      setGithubError(errMsg);
+      onNotify(errMsg);
     } finally {
       setIsImportingGithub(false);
     }
@@ -970,12 +1040,43 @@ export default function TranspilerStudio({
               </button>
             </div>
           </div>
-          {selectionJavaResult.explanation && (
-            <p className="text-[11px] opacity-85 whitespace-pre-wrap">{selectionJavaResult.explanation}</p>
+          {selectionJavaResult.error && (
+            <div className="p-2.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 text-[11px] flex flex-wrap items-center justify-between gap-2">
+              <span>{selectionJavaResult.error}</span>
+              <button
+                type="button"
+                onClick={handleConvertSelection}
+                disabled={isConvertingSelection || !selectedPython?.trim()}
+                className="t-btn-secondary px-2 py-0.5 cursor-pointer disabled:opacity-50"
+              >
+                Retry
+              </button>
+            </div>
           )}
-          <pre className="p-2 rounded max-h-40 overflow-auto text-[11px]" style={{ backgroundColor: 'var(--bg-editor)' }}>
-            {selectionJavaResult.javaFragment}
-          </pre>
+          {selectionJavaResult.explanation && (
+            <MarkdownContent text={selectionJavaResult.explanation} className="text-[11px] opacity-90" />
+          )}
+          {selectionJavaResult.javaFragment && (
+            <pre className="p-2 rounded max-h-40 overflow-auto text-[11px]" style={{ backgroundColor: 'var(--bg-editor)' }}>
+              {selectionJavaResult.javaFragment}
+            </pre>
+          )}
+        </div>
+      )}
+
+      {(transpileError || compatibilityReport.status === 'invalid_source') && (
+        <div
+          role="alert"
+          className="p-2.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono flex flex-wrap items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>
+              {compatibilityReport.status === 'invalid_source'
+                ? `${compatibilityReport.detectedLanguage || 'Non-Python'} syntax detected in main.py — J-Forge accepts Python 3 source only.`
+                : transpileError}
+            </span>
+          </span>
         </div>
       )}
 
@@ -1064,20 +1165,28 @@ export default function TranspilerStudio({
           </div>
 
           {githubInputOpen && (
-            <div className="px-3 py-1.5 t-border-b flex items-center gap-1.5 text-xs font-mono" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-              <input
-                type="url"
-                value={githubUrl}
-                onChange={(e) => setGithubUrl(e.target.value)}
-                placeholder="https://github.com/user/repo/blob/main/script.py"
-                className="flex-1 px-2 py-1 t-surface focus:outline-none"
-              />
-              <button onClick={handleImportGithubUrl} disabled={isImportingGithub} className="t-btn-primary px-2.5 py-1 text-[11px] cursor-pointer">
-                {isImportingGithub ? '...' : 'Import'}
-              </button>
-              <button onClick={() => setGithubInputOpen(false)} className="p-1 opacity-60 cursor-pointer">
-                <X className="w-3.5 h-3.5" />
-              </button>
+            <div className="px-3 py-1.5 t-border-b space-y-1 text-xs font-mono" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="url"
+                  value={githubUrl}
+                  onChange={(e) => {
+                    setGithubUrl(e.target.value);
+                    if (githubError) setGithubError('');
+                  }}
+                  placeholder="https://github.com/user/repo/blob/main/script.py"
+                  className="flex-1 px-2 py-1 t-surface focus:outline-none"
+                />
+                <button onClick={handleImportGithubUrl} disabled={isImportingGithub} className="t-btn-primary px-2.5 py-1 text-[11px] cursor-pointer disabled:opacity-50">
+                  {isImportingGithub ? '...' : 'Import'}
+                </button>
+                <button onClick={() => { setGithubInputOpen(false); setGithubError(''); }} className="p-1 opacity-60 cursor-pointer">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {githubError && (
+                <div className="text-rose-400 text-[11px]">{githubError}</div>
+              )}
             </div>
           )}
 
@@ -1578,7 +1687,22 @@ export default function TranspilerStudio({
           >
             {drawerTab === 'console' && (
               <div className="space-y-2.5">
-                {verificationReport?.compilationPassed ? (
+                {verificationReport?.ok === false || verificationReport?.status === 'error' ? (
+                  <div className="text-rose-400 flex flex-wrap items-center justify-between gap-2 text-[11px] p-2 rounded border border-rose-500/35 bg-rose-500/10">
+                    <span className="flex items-center gap-1.5">
+                      <XCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{verificationReport.error || verificationReport.summary || 'Verification failed'}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onVerifyOnly}
+                      disabled={isVerifying || !pythonCode?.trim() || !javaCode?.trim()}
+                      className="t-btn-secondary px-2 py-0.5 cursor-pointer disabled:opacity-50"
+                    >
+                      Retry Verify
+                    </button>
+                  </div>
+                ) : verificationReport?.compilationPassed ? (
                   <div className="text-emerald-400 flex items-center gap-1.5 text-[11px]">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Compilation successful · {verificationReport.summary}</span>
@@ -1594,40 +1718,74 @@ export default function TranspilerStudio({
                   <div className="p-2.5 rounded t-surface space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="opacity-75">Python output ({pythonRunResult?.runtime || 'CPython 3.13'})</span>
-                      {(pythonRunResult || verificationReport?.python) && (
-                        <span className="opacity-70" title="Remote Wandbox sandbox round-trip time">
-                          Exit {(pythonRunResult || verificationReport?.python).exitCode} · {(pythonRunResult || verificationReport?.python).executionTimeMs}ms RTT
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {(pythonRunResult || verificationReport?.python) && (
+                          <span className="opacity-70" title="Remote Wandbox sandbox round-trip time">
+                            Exit {(pythonRunResult || verificationReport?.python).exitCode} · {(pythonRunResult || verificationReport?.python).executionTimeMs ?? 0}ms RTT
+                          </span>
+                        )}
+                        {pythonRunResult?.ok === false && (
+                          <button
+                            type="button"
+                            onClick={handleRunPython}
+                            disabled={isRunningPython}
+                            className="t-btn-secondary px-1.5 py-0.5 text-[10px] cursor-pointer"
+                          >
+                            Retry
+                          </button>
+                        )}
+                      </div>
                     </div>
+                    {pythonRunResult?.error && (
+                      <pre className="text-rose-400 whitespace-pre-wrap">{pythonRunResult.error}</pre>
+                    )}
                     {(pythonRunResult || verificationReport?.python)?.stderr && (
                       <pre className="text-rose-400 whitespace-pre-wrap">{(pythonRunResult || verificationReport?.python).stderr}</pre>
                     )}
-                    <pre className="whitespace-pre-wrap">
-                      {(pythonRunResult || verificationReport?.python)?.stdout ||
-                        executionStdout ||
-                        '[Not executed yet. Click Convert & Verify or Run Python.]'}
-                    </pre>
+                    {!pythonRunResult?.error && (
+                      <pre className="whitespace-pre-wrap">
+                        {(pythonRunResult || verificationReport?.python)?.stdout ||
+                          executionStdout ||
+                          '[Not executed yet. Click Convert & Verify or Run Python.]'}
+                      </pre>
+                    )}
                   </div>
 
                   <div className="p-2.5 rounded t-surface space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="opacity-75">Java output ({javaRunResult?.compiler || 'OpenJDK 21'})</span>
-                      {(javaRunResult || verificationReport?.java) && (
-                        <span className="opacity-70" title="Remote OpenJDK compile + execute round-trip time">
-                          Exit {(javaRunResult || verificationReport?.java).exitCode} · {(javaRunResult || verificationReport?.java).executionTimeMs}ms RTT
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {(javaRunResult || verificationReport?.java) && (
+                          <span className="opacity-70" title="Remote OpenJDK compile + execute round-trip time">
+                            Exit {(javaRunResult || verificationReport?.java).exitCode} · {(javaRunResult || verificationReport?.java).executionTimeMs ?? 0}ms RTT
+                          </span>
+                        )}
+                        {javaRunResult?.sandboxUnavailable && (
+                          <button
+                            type="button"
+                            onClick={handleRunJava}
+                            disabled={isRunningJava}
+                            className="t-btn-secondary px-1.5 py-0.5 text-[10px] cursor-pointer"
+                          >
+                            Retry
+                          </button>
+                        )}
+                      </div>
                     </div>
+                    {javaRunResult?.error && javaRunResult.error !== javaRunResult.compilerError && (
+                      <pre className="text-rose-400 whitespace-pre-wrap">{javaRunResult.error}</pre>
+                    )}
                     {(javaRunResult || verificationReport?.java)?.compilerError && (
                       <pre className="text-rose-400 whitespace-pre-wrap">{(javaRunResult || verificationReport?.java).compilerError}</pre>
                     )}
                     {(javaRunResult || verificationReport?.java)?.stderr && (
                       <pre className="text-amber-400 whitespace-pre-wrap">{(javaRunResult || verificationReport?.java).stderr}</pre>
                     )}
-                    <pre className="whitespace-pre-wrap">
-                      {(javaRunResult || verificationReport?.java)?.stdout || '[Not executed yet. Click Convert & Verify or Run Java.]'}
-                    </pre>
+                    {!javaRunResult?.error && (
+                      <pre className="whitespace-pre-wrap">
+                        {(javaRunResult || verificationReport?.java)?.stdout || '[Not executed yet. Click Convert & Verify or Run Java.]'}
+                      </pre>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1725,6 +1883,18 @@ export default function TranspilerStudio({
               <div className="space-y-2.5 text-[11px]">
                 {!verificationReport ? (
                   <p className="opacity-75">Run <strong>Convert &amp; Verify</strong> to compare live CPython 3.13 vs OpenJDK 21 outputs.</p>
+                ) : verificationReport.ok === false || verificationReport.status === 'error' ? (
+                  <div className="p-2.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 flex flex-wrap items-center justify-between gap-2">
+                    <span>{verificationReport.error || verificationReport.summary || 'Verification request rejected.'}</span>
+                    <button
+                      type="button"
+                      onClick={onVerifyOnly}
+                      disabled={isVerifying || !pythonCode?.trim() || !javaCode?.trim()}
+                      className="t-btn-secondary px-2 py-0.5 cursor-pointer disabled:opacity-50"
+                    >
+                      Retry Verify
+                    </button>
+                  </div>
                 ) : (
                   <>
                     <div className="p-2.5 rounded t-surface flex flex-wrap items-center justify-between gap-2">
@@ -1763,11 +1933,19 @@ export default function TranspilerStudio({
 
             {drawerTab === 'tests' && (
               <div className="space-y-2 text-[11px]">
+                {intelError && lastIntelAction === 'generate-tests' && (
+                  <div className="p-2 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 flex items-center justify-between gap-2">
+                    <span>{intelError}</span>
+                    <button type="button" onClick={() => handleRunIntelligence('generate-tests')} className="t-btn-secondary px-2 py-0.5 cursor-pointer">
+                      Retry
+                    </button>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded t-surface">
                   <span>JUnit 5 Suite (Static generation — not executed inside a Maven runner here)</span>
                   <div className="flex items-center gap-1.5">
-                    <button onClick={() => handleRunIntelligence('generate-tests')} className="t-btn-primary px-2 py-0.5 cursor-pointer">
-                      Generate Tests
+                    <button onClick={() => handleRunIntelligence('generate-tests')} disabled={Boolean(intelLoadingAction) || !pythonCode?.trim()} className="t-btn-primary px-2 py-0.5 cursor-pointer disabled:opacity-45">
+                      {intelLoadingAction === 'generate-tests' ? 'Generating...' : 'Generate Tests'}
                     </button>
                     <button
                       onClick={() => copyToClipboard(generatedUnitTest || generateJUnitTestSuite({ javaCode, verificationReport }), 'junit', 'JUnit copied')}
@@ -1803,7 +1981,11 @@ export default function TranspilerStudio({
 
             {drawerTab === 'dependencies' && (
               <div className="space-y-1.5 text-[11px]">
-                {dependencyMappings.length === 0 ? (
+                {compatibilityReport.status === 'invalid_source' ? (
+                  <div className="p-2 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300">
+                    {compatibilityReport.detectedLanguage || 'Non-Python'} syntax detected — replace with Python 3 code to scan dependencies.
+                  </div>
+                ) : dependencyMappings.length === 0 ? (
                   <p className="opacity-75">No Python import statements detected.</p>
                 ) : (
                   dependencyMappings.map((d, idx) => (
@@ -1821,14 +2003,31 @@ export default function TranspilerStudio({
 
             {drawerTab === 'explanation' && (
               <div className="space-y-2 text-[11px]">
+                {intelError && (
+                  <div className="p-2.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 flex flex-wrap items-center justify-between gap-2">
+                    <span>{intelError}</span>
+                    {lastIntelAction && (
+                      <button
+                        type="button"
+                        onClick={() => handleRunIntelligence(lastIntelAction)}
+                        disabled={Boolean(intelLoadingAction)}
+                        className="t-btn-secondary px-2 py-0.5 cursor-pointer disabled:opacity-50"
+                      >
+                        Retry
+                      </button>
+                    )}
+                  </div>
+                )}
                 {aiExplanation ? (
-                  <FormattedExplanation text={aiExplanation} />
+                  <div className="p-3 rounded t-surface">
+                    <MarkdownContent text={aiExplanation} className="text-[11px]" />
+                  </div>
                 ) : (
                   <p className="opacity-75">Click <strong>Explain</strong> above to analyze conversion semantics, or inspect static heuristics below.</p>
                 )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="p-2 rounded t-surface">Est. Time: <strong>{qualityReport.estimatedTimeComplexity}</strong></div>
-                  <div className="p-2 rounded t-surface">Est. Space: <strong>{qualityReport.estimatedSpaceComplexity}</strong></div>
+                  <div className="p-2 rounded t-surface">Est. Time: <strong>{compatibilityReport.status === 'invalid_source' ? '—' : qualityReport.estimatedTimeComplexity}</strong></div>
+                  <div className="p-2 rounded t-surface">Est. Space: <strong>{compatibilityReport.status === 'invalid_source' ? '—' : qualityReport.estimatedSpaceComplexity}</strong></div>
                 </div>
               </div>
             )}

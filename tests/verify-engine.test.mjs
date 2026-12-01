@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runPythonInSandbox } from '../lib/python-sandbox.js';
+import { runJavaInSandbox } from '../lib/java-sandbox.js';
 import { verifyConversionBehavior } from '../lib/verification.js';
 import { POST as verifyPost } from '../app/api/v1/verify/route.js';
 
@@ -69,4 +70,64 @@ test('Verification Route: POST /api/v1/verify validates required payloads', asyn
   });
   const res = await verifyPost(req);
   assert.equal(res.status, 400);
+});
+
+test('Sandbox Retry (mocked): recovers once from transient HTTP 502 without fabricating output', async () => {
+  let pyAttempts = 0;
+  const pyMockFetch = async () => {
+    pyAttempts += 1;
+    if (pyAttempts === 1) {
+      return { ok: false, status: 502, text: async () => 'Bad Gateway' };
+    }
+    return {
+      ok: true,
+      json: async () => ({ status: '0', program_output: '42\n', program_error: '' }),
+    };
+  };
+
+  const pyRes = await runPythonInSandbox('print(42)', { fetchImpl: pyMockFetch, timeoutMs: 6000 });
+  assert.equal(pyAttempts, 2);
+  assert.equal(pyRes.ok, true);
+  assert.equal(pyRes.stdout, '42');
+
+  let javaAttempts = 0;
+  const javaMockFetch = async () => {
+    javaAttempts += 1;
+    return { ok: false, status: 503, text: async () => 'Service Unavailable' };
+  };
+  const javaRes = await runJavaInSandbox(
+    'public class Solution { public static void main(String[] a) { System.out.println(42); } }',
+    { fetchImpl: javaMockFetch, timeoutMs: 6000 }
+  );
+  assert.equal(javaAttempts, 2);
+  assert.equal(javaRes.ok, false);
+  assert.equal(javaRes.sandboxUnavailable, true);
+  assert.match(javaRes.compilerError || '', /HTTP 503/i);
+});
+
+test('Verification Engine (mocked): enforces total budgetMs across multi-case runs without infinite hangs', async () => {
+  const slowFetch = async () => {
+    await new Promise((r) => setTimeout(r, 35));
+    return {
+      ok: true,
+      json: async () => ({ status: '0', program_output: 'ok\n', program_error: '', compiler_error: '' }),
+    };
+  };
+
+  const report = await verifyConversionBehavior({
+    pythonCode: 'print("ok")',
+    javaCode: 'public class Solution { public static void main(String[] a) { System.out.println("ok"); } }',
+    testCases: [
+      { name: 'Case 1', stdin: '' },
+      { name: 'Case 2', stdin: '' },
+      { name: 'Case 3', stdin: '' },
+    ],
+    budgetMs: 25,
+    fetchImpl: slowFetch,
+  });
+
+  assert.equal(report.status, 'inconclusive');
+  assert.equal(report.totalCases, 3);
+  assert.equal(report.cases.length, 1);
+  assert.match(report.summary || '', /time budget|budget/i);
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   ArrowRight,
   ShieldCheck,
@@ -22,6 +23,7 @@ import {
   FlaskConical,
 } from 'lucide-react';
 import BrandMark from './BrandMark';
+import MarkdownContent from './MarkdownContent';
 import { PythonLogo, JavaLogo } from './LanguageLogos';
 import { buildConversionPassport } from '../../lib/compatibility';
 
@@ -151,6 +153,18 @@ export function LandingHeroView({
             );
           })}
         </div>
+
+        {/* Public Route Links Footer */}
+        <footer className="pt-4 t-border-t flex flex-wrap items-center justify-between gap-3 text-xs font-mono" style={{ color: 'var(--text-secondary)' }}>
+          <span>J-Forge V2 · Python 3 to Java 11/17/21 LTS</span>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/ast-diff" className="hover:text-white transition">AST Explorer</Link>
+            <Link href="/pricing" className="hover:text-white transition">Plans</Link>
+            <Link href="/status" className="hover:text-white transition">Status</Link>
+            <Link href="/privacy" className="hover:text-white transition">Privacy</Link>
+            <Link href="/terms" className="hover:text-white transition">Terms</Link>
+          </div>
+        </footer>
       </div>
     </div>
   );
@@ -416,7 +430,8 @@ export function VerificationStudioView({
     URL.revokeObjectURL(url);
   };
 
-  const hasReport = Boolean(verificationReport);
+  const hasReport = Boolean(verificationReport && verificationReport.status);
+  const isErrorReport = verificationReport?.ok === false || verificationReport?.status === 'error';
   const compiledCleanly = Boolean(verificationReport?.compilationPassed);
 
   return (
@@ -482,11 +497,17 @@ export function VerificationStudioView({
           )}
           <div>
             <div className="text-sm font-semibold">
-              {!hasReport ? 'Verification Not Executed Yet' : verificationReport.summary}
+              {!hasReport
+                ? 'Verification Not Executed Yet'
+                : isErrorReport
+                ? verificationReport.error || verificationReport.summary || 'Verification Request Rejected'
+                : verificationReport.summary}
             </div>
             <div className="text-xs font-mono opacity-75">
-              {hasReport
+              {hasReport && !isErrorReport
                 ? `Target: ${javaVersion} · Sandbox: OpenJDK 21 · Py RTT: ${verificationReport.python?.executionTimeMs ?? 0}ms · Java RTT: ${verificationReport.java?.executionTimeMs ?? 0}ms`
+                : isErrorReport
+                ? 'Fix the validation or connectivity issue above and click "Run Again" to retry.'
                 : 'Convert Python code and click "Run Again" to execute in external Wandbox containers.'}
             </div>
           </div>
@@ -625,9 +646,10 @@ export function AssistantWorkspaceView({
           verification_report: verificationReport,
           java_version: javaVersion.replace(/[^0-9]/g, '') || '21',
         }),
+        signal: AbortSignal.timeout(25000),
       });
-      const data = await res.json();
-      if (data?.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok) {
         if (data.explanation) {
           setMessages((prev) => [...prev, { role: 'assistant', text: data.explanation, mode: data.mode }]);
         } else if (data.javaCode || data.testCode) {
@@ -639,10 +661,29 @@ export function AssistantWorkspaceView({
           ]);
         }
       } else {
-        setMessages((prev) => [...prev, { role: 'assistant', text: data?.error || 'Request failed.' }]);
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: 'assistant',
+            isError: true,
+            retryPayload: { action, text },
+            text: data?.error || data?.message || `Intelligence request failed (HTTP ${res.status}).`,
+          },
+        ]);
       }
-    } catch {
-      setMessages((prev) => [...prev, { role: 'assistant', text: 'Failed to connect to intelligence service.' }]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          isError: true,
+          retryPayload: { action, text },
+          text:
+            err?.name === 'TimeoutError'
+              ? 'Intelligence request timed out after 25s. Please retry.'
+              : 'Failed to connect to intelligence service.',
+        },
+      ]);
     } finally {
       setLoading(false);
     }
@@ -675,7 +716,11 @@ export function AssistantWorkspaceView({
               <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div
                   className={`max-w-2xl rounded-xl p-3.5 text-xs space-y-2 ${
-                    m.role === 'user' ? 'text-white' : 't-subtle'
+                    m.role === 'user'
+                      ? 'text-white'
+                      : m.isError
+                      ? 'border border-rose-500/40 bg-rose-500/10 text-rose-200'
+                      : 't-subtle'
                   }`}
                   style={
                     m.role === 'user'
@@ -683,7 +728,21 @@ export function AssistantWorkspaceView({
                       : undefined
                   }
                 >
-                  <pre className="whitespace-pre-wrap font-sans leading-relaxed">{m.text}</pre>
+                  {m.role === 'assistant' ? (
+                    <MarkdownContent text={m.text} className="text-xs" />
+                  ) : (
+                    <pre className="whitespace-pre-wrap font-sans leading-relaxed">{m.text}</pre>
+                  )}
+                  {m.isError && m.retryPayload && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => submitAssistant(m.retryPayload)}
+                      className="t-btn-secondary px-2.5 py-1 text-[11px] font-mono cursor-pointer disabled:opacity-50"
+                    >
+                      Retry
+                    </button>
+                  )}
                   {m.code && (
                     <pre className="p-3 rounded font-mono text-[11px] overflow-x-auto" style={{ backgroundColor: 'var(--bg-editor)' }}>
                       {m.code}

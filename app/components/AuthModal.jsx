@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Lock, ShieldCheck, X, AlertCircle, Mail } from 'lucide-react';
 
 export default function AuthModal({
@@ -9,13 +9,25 @@ export default function AuthModal({
   returnTo = '/',
   reason = '',
 }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const loginHref = `/login?returnTo=${encodeURIComponent(returnTo)}`;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="t-surface w-full max-w-md p-5 space-y-4">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" onClick={onClose}>
+      <div className="t-surface w-full max-w-md p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between t-border-b pb-3">
           <h3 className="font-bold text-sm heading-font flex items-center gap-2">
             <Lock className="w-4 h-4 text-emerald-500" />

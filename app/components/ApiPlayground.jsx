@@ -20,6 +20,8 @@ export default function ApiPlayground({
   isPgLoading,
   onExecuteRequest,
   onLoadScenario,
+  activeScenario = 'valid',
+  scenarioHint = '',
   generatedCurl,
   copyToClipboard,
   copiedId,
@@ -59,44 +61,65 @@ export default function ApiPlayground({
         {/* Quick Test Scenario Buttons */}
         <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             onClick={() => onLoadScenario('valid')}
-            className="t-btn-secondary px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer"
+            className={`px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer ${
+              activeScenario === 'valid' ? 't-btn-primary' : 't-btn-secondary'
+            }`}
           >
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
             <span>Scenario: 200 OK</span>
           </button>
           <button
+            type="button"
             onClick={() => onLoadScenario('unauthorized')}
-            className="t-btn-secondary px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer"
+            className={`px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer ${
+              activeScenario === 'unauthorized' ? 't-btn-primary' : 't-btn-secondary'
+            }`}
           >
             <span className="w-2 h-2 rounded-full bg-rose-500"></span>
             <span>Scenario: 401 Invalid Key</span>
           </button>
           <button
+            type="button"
             onClick={() => onLoadScenario('badrequest')}
-            className="t-btn-secondary px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer"
+            className={`px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer ${
+              activeScenario === 'badrequest' ? 't-btn-primary' : 't-btn-secondary'
+            }`}
           >
             <span className="w-2 h-2 rounded-full bg-amber-500"></span>
             <span>Scenario: 400 Empty Code</span>
           </button>
           <button
+            type="button"
             onClick={() => onLoadScenario('cachehit')}
-            className="t-btn-secondary px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 font-bold"
-            title="Execute identical request to test Sub-5ms Semantic AST Cache Hit"
+            className={`px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer font-bold ${
+              activeScenario === 'cachehit' ? 't-btn-primary' : 't-btn-secondary text-emerald-600 dark:text-emerald-400'
+            }`}
+            title="Load cacheable payload (requires valid APP_API_KEY; send twice to verify X-Cache: HIT)"
           >
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             <span>Scenario: ⚡ AST Cache Hit</span>
           </button>
           <button
+            type="button"
             onClick={() => onLoadScenario('selfhealing')}
-            className="t-btn-secondary px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer text-purple-600 dark:text-purple-400 font-bold"
-            title="Test Autonomous Compiler Verification & Self-Correction Pipeline"
+            className={`px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer font-bold ${
+              activeScenario === 'selfhealing' ? 't-btn-primary' : 't-btn-secondary text-purple-600 dark:text-purple-400'
+            }`}
+            title="Load multi-collection script exercising structural self-healing & import audit"
           >
             <span className="w-2 h-2 rounded-full bg-purple-500"></span>
             <span>Scenario: 🛡️ Self-Healing</span>
           </button>
         </div>
       </div>
+
+      {scenarioHint && (
+        <div className="px-3.5 py-2.5 t-subtle text-xs font-mono flex items-center justify-between gap-2">
+          <span>{scenarioHint}</span>
+        </div>
+      )}
 
       {/* Request Builder & Response Inspector Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

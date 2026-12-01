@@ -17,12 +17,21 @@ export default function CommandPalette({
   };
 
   useEffect(() => {
-    if (open) {
-      const timer = setTimeout(() => inputRef.current?.focus(), 20);
-      return () => clearTimeout(timer);
-    }
-    return undefined;
-  }, [open]);
+    if (!open) return undefined;
+    const timer = setTimeout(() => inputRef.current?.focus(), 20);
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setQuery('');
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onClose]);
 
   if (!open) return null;
 

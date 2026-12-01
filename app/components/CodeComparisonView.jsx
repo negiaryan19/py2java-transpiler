@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Code2, Sparkles, CheckCircle2, Layers, Cpu, ShieldCheck, ArrowRight, RefreshCw } from 'lucide-react';
+import { Code2, Sparkles, CheckCircle2, Layers, Cpu, ShieldCheck, ArrowRight, RefreshCw, AlertTriangle } from 'lucide-react';
 import { TYPE_MAP } from '../../lib/type-mapping';
+import { detectNonPythonSource } from '../../lib/source-language';
 
 const SYNTAX_RULES = [
   {
@@ -87,8 +88,10 @@ export default function CodeComparisonView({
   isTranspiling = false,
 }) {
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const detectedNonPython = useMemo(() => detectNonPythonSource(pythonCode), [pythonCode]);
 
   const mappings = useMemo(() => {
+    if (detectedNonPython) return [];
     const found = [];
     const py = pythonCode || '';
 
@@ -122,7 +125,7 @@ export default function CodeComparisonView({
       });
     }
     return found;
-  }, [pythonCode]);
+  }, [pythonCode, detectedNonPython]);
 
   const activeMapping = mappings[selectedIdx] || mappings[0] || null;
   const pyLines = (pythonCode || '').split('\n');
@@ -130,6 +133,14 @@ export default function CodeComparisonView({
 
   return (
     <div className="space-y-4">
+      {detectedNonPython && (
+        <div className="p-3 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>
+            Detected {detectedNonPython} syntax in Python Source. Replace it with Python 3 code to compute valid Python-to-Java AST mappings.
+          </span>
+        </div>
+      )}
       {/* Header Bar */}
       <div className="t-surface p-4 flex flex-wrap items-center justify-between gap-3">
         <div>

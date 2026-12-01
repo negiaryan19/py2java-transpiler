@@ -87,16 +87,22 @@ export function FilesWorkspaceView({
           java_version: targetJavaVersion,
           build_tool: targetBuildTool,
         }),
+        signal: AbortSignal.timeout(25000),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
-        setMigrationError(data.error || 'Project migration failed.');
+        setMigrationError(data.error || `Project migration failed (HTTP ${res.status}).`);
         setMigrationResult(null);
       } else {
         setMigrationResult(data);
       }
     } catch (err) {
-      setMigrationError(err.message || 'Network error running multi-file migration.');
+      const msg =
+        err?.name === 'TimeoutError' || err?.name === 'AbortError'
+          ? 'Project migration timed out after 25s. Please try fewer files or retry.'
+          : err?.message || 'Network error running multi-file migration.';
+      setMigrationError(msg);
+      setMigrationResult(null);
     } finally {
       setMigrating(false);
     }
@@ -230,8 +236,16 @@ export function FilesWorkspaceView({
         </div>
 
         {migrationError && (
-          <div className="p-2.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono">
-            {migrationError}
+          <div role="alert" className="p-2.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono flex items-center justify-between gap-2">
+            <span>{migrationError}</span>
+            <button
+              type="button"
+              onClick={handleRunProjectMigration}
+              disabled={migrating}
+              className="t-btn-secondary px-2 py-1 text-[11px] shrink-0 cursor-pointer"
+            >
+              Retry
+            </button>
           </div>
         )}
 
@@ -789,7 +803,11 @@ export function AnalysisWorkspaceView({ pythonCode = '', javaCode = '' }) {
 
       {subTab === 'dependencies' && (
         <div className="t-surface p-4 space-y-2.5">
-          {deps.length === 0 ? (
+          {compat.status === 'invalid_source' ? (
+            <div className="p-3 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono">
+              {compat.detectedLanguage || 'Non-Python'} syntax detected — replace with Python 3 source to analyze module dependencies.
+            </div>
+          ) : deps.length === 0 ? (
             <p className="text-xs font-mono opacity-70">No `import` statements found.</p>
           ) : (
             deps.map((d, idx) => (
@@ -829,18 +847,34 @@ export function AnalysisWorkspaceView({ pythonCode = '', javaCode = '' }) {
             <span className="font-semibold flex items-center gap-2"><BarChart3 className="w-4 h-4 text-orange-400" /> Quality Audit</span>
             <span className="text-[10px] opacity-65">{quality.basis}</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-mono">
-            <div className="p-2.5 rounded t-subtle"><div className="opacity-65 text-[10px]">Est. Time</div><div>{quality.estimatedTimeComplexity}</div></div>
-            <div className="p-2.5 rounded t-subtle"><div className="opacity-65 text-[10px]">Est. Space</div><div>{quality.estimatedSpaceComplexity}</div></div>
-          </div>
-          <div className="space-y-2 text-xs">
-            {quality.items.map((item, idx) => (
-              <div key={idx} className="p-2.5 rounded t-subtle">
-                <div className="font-mono text-[11px] font-semibold">{item.category} · {item.kind}</div>
-                <p className="opacity-85">{item.message}</p>
+          {compat.status === 'invalid_source' ? (
+            <div className="p-3 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono">
+              {compat.detectedLanguage || 'Non-Python'} syntax detected — Quality Audit applies only to valid Python 3 input and converted Java code.
+            </div>
+          ) : !pythonCode.trim() ? (
+            <p className="text-xs font-mono opacity-70">Paste or write Python code in Converter to compute complexity estimates and static quality checks.</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-mono">
+                <div className="p-2.5 rounded t-subtle"><div className="opacity-65 text-[10px]">Est. Time</div><div>{quality.estimatedTimeComplexity}</div></div>
+                <div className="p-2.5 rounded t-subtle"><div className="opacity-65 text-[10px]">Est. Space</div><div>{quality.estimatedSpaceComplexity}</div></div>
               </div>
-            ))}
-          </div>
+              <div className="space-y-2 text-xs">
+                {quality.items.length > 0 ? (
+                  quality.items.map((item, idx) => (
+                    <div key={idx} className="p-2.5 rounded t-subtle">
+                      <div className="font-mono text-[11px] font-semibold">{item.category} · {item.kind}</div>
+                      <p className="opacity-85">{item.message}</p>
+                    </div>
+                  ))
+                ) : (
+                  <div className="p-2.5 rounded t-subtle font-mono opacity-80">
+                    No static quality warnings found for the current Python/Java snippet.
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -864,6 +898,7 @@ export function TestsWorkspaceView({
   verificationReport = null,
   onGenerateTests = () => {},
   isGenerating = false,
+  testError = '',
   onDownloadJUnit = () => {},
   onBackToStudio = () => {},
 }) {
@@ -893,6 +928,20 @@ export function TestsWorkspaceView({
         </div>
       </div>
 
+      {testError && (
+        <div className="p-3 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs font-mono flex items-center justify-between gap-2">
+          <span>{testError}</span>
+          <button
+            type="button"
+            disabled={isGenerating}
+            onClick={onGenerateTests}
+            className="t-btn-secondary px-2.5 py-1 text-[11px] cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       <div className="t-surface p-4">
         <pre className="p-3.5 rounded font-mono text-xs overflow-auto max-h-[540px] whitespace-pre-wrap" style={{ backgroundColor: 'var(--bg-editor)' }}>
           {generatedUnitTest || `// Click "Generate JUnit 5 Suite" after converting Python code (${verificationReport ? `${verificationReport.passedCases}/${verificationReport.totalCases} verified cases ready` : 'no verification run yet'}).`}
@@ -903,12 +952,68 @@ export function TestsWorkspaceView({
 }
 
 export function SettingsWorkspaceView({
+  authUser = null,
   settings,
   onUpdateSetting = () => {},
   onClearLocalData = () => {},
+  onAccountDeleted = () => {},
   onSavedToast = () => {},
 }) {
   const [subTab, setSubTab] = useState('appearance');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountError, setAccountError] = useState('');
+
+  const handleExportAccountData = async () => {
+    setAccountBusy(true);
+    setAccountError('');
+    try {
+      let payload;
+      if (authUser) {
+        const res = await fetch('/api/auth/account', { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || 'Failed to export account data.');
+        }
+        payload = data;
+      } else {
+        payload = {
+          exportedAt: new Date().toISOString(),
+          mode: 'guest',
+          settings,
+        };
+      }
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'jforge-account-export.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      onSavedToast('Account data exported as JSON');
+    } catch (err) {
+      setAccountError(err.message || 'Export failed.');
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setAccountBusy(true);
+    setAccountError('');
+    try {
+      const res = await fetch('/api/auth/account', { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Account deletion failed.');
+      }
+      onAccountDeleted();
+    } catch (err) {
+      setAccountError(err.message || 'Account deletion failed.');
+    } finally {
+      setAccountBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-4 max-w-4xl">
@@ -927,6 +1032,7 @@ export function SettingsWorkspaceView({
           ['appearance', 'Appearance'],
           ['editor', 'Editor'],
           ['conversion', 'Defaults'],
+          ['account', 'Account & Privacy'],
         ].map(([id, lbl]) => (
           <button
             key={id}
@@ -1066,6 +1172,73 @@ export function SettingsWorkspaceView({
                 Clear Local Data
               </button>
             </div>
+          </div>
+        )}
+
+        {subTab === 'account' && (
+          <div className="space-y-4">
+            {accountError && (
+              <div className="p-2.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 font-mono">
+                {accountError}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 t-subtle">
+              <div>
+                <div className="font-mono font-semibold">Export Account &amp; Conversion Data</div>
+                <p className="text-[11px] opacity-70">
+                  {authUser
+                    ? `Download your profile (${authUser.email}) and saved Neon Postgres conversion history as JSON.`
+                    : 'Download your local browser settings as JSON.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={accountBusy}
+                onClick={handleExportAccountData}
+                className="t-btn-secondary px-3 py-1.5 font-mono flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export My Data</span>
+              </button>
+            </div>
+
+            {authUser && (
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded border border-rose-500/30 bg-rose-500/5">
+                <div>
+                  <div className="font-mono font-semibold text-rose-300">Delete Account Permanently</div>
+                  <p className="text-[11px] opacity-75">
+                    Permanently deletes your account, reset codes, and saved conversion history from Neon PostgreSQL.
+                  </p>
+                </div>
+                {!confirmDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="t-btn-secondary px-3 py-1.5 font-mono text-rose-400 cursor-pointer"
+                  >
+                    Delete Account
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={accountBusy}
+                      onClick={handleDeleteAccount}
+                      className="px-3 py-1.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-mono cursor-pointer disabled:opacity-50"
+                    >
+                      {accountBusy ? 'Deleting...' : 'Confirm Permanent Delete'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="t-btn-secondary px-2.5 py-1.5 font-mono cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

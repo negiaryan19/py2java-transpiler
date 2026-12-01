@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased — P0 security and readiness hardening
+## V2.3 — Final Production Acceptance (`fix/production-acceptance`)
+
+### Fixed
+- **Java/C++ Rejection Everywhere:** Extended `lib/source-language.js` (with string/comment stripping to avoid false positives on valid Python) to catch standalone Java and C++ snippets (`System.out.println(...)`, `import java.*`, `#include <...>`, `std::...`), wired `validatePythonSource` into `/api/v1/projects/migrate` prior to ZIP generation, and suppressed heuristic AST/dependency/quality outputs in Studio & Code Analysis when non-Python code is detected.
+- **Shared XSS-Safe Markdown Rendering:** Extracted `app/components/MarkdownContent.jsx` (zero `dangerouslySetInnerHTML`, URL scheme sanitization, tables, headings, lists, and copyable fenced code blocks) and applied it uniformly across Studio Explanation, Selection Conversion popup, and AI Assistant chat.
+- **Silent Failure Elimination & Playground Completeness:** Added `25s`–`28s` timeouts, explicit status checks, error alerts, and `Retry` controls across Studio actions, Console execution, Verification, Unit Tests, AI Assistant, Project Migrator, and Webhook Inspector; implemented active Playground preset hints/state for `AST Cache Hit` and `Self-Healing`; eliminated blank `Quality` tab states.
+- **Sandbox Execution Reliability:** Consolidated Wandbox HTTP execution into `lib/sandbox-http.js` with `AbortSignal.any`, `1` bounded transient retry on `429/502/503/504`/network faults, and `budgetMs` enforcement in `verifyConversionBehavior` and `repairWithJavacLoop`.
+- **Routes, OpenAPI & Account Privacy:** Restored `/pricing`, `/privacy`, `/terms`, `/status`, and `/api/auth/account` (`GET`/`DELETE`), added Escape handlers for overlays, updated `sitemap.js` & Landing footer links, and synced `/api/v1/openapi.json` enums.
+
+## V2.2 / P0 Security & Readiness Hardening
 
 ### Fixed
 - Server actions enforce authorization and conversion cache keys are scoped to a user or anonymous guest identity.

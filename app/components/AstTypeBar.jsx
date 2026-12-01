@@ -1,10 +1,14 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { ArrowRightLeft, ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRightLeft, ArrowRight, Sparkles, AlertTriangle } from 'lucide-react';
+import { detectNonPythonSource } from '../../lib/source-language';
 
 export default function AstTypeBar({ pythonCode, selectedRule, onSelectRule }) {
+  const nonPythonLang = useMemo(() => detectNonPythonSource(pythonCode), [pythonCode]);
+
   const astRules = useMemo(() => {
+    if (nonPythonLang || !pythonCode?.trim()) return [];
     const rules = [];
     if (/class\s+\w+/.test(pythonCode)) {
       rules.push({ py: 'class / __init__', java: 'public static class + Constructor', desc: 'Encapsulated OOP class with private fields and constructor initialization' });
@@ -41,7 +45,7 @@ export default function AstTypeBar({ pythonCode, selectedRule, onSelectRule }) {
       rules.push({ py: 'Dynamic Python AST', java: 'Static Java 17 Class Wrapper', desc: 'Encapsulates free statements into Solution.main() entry point' });
     }
     return rules;
-  }, [pythonCode]);
+  }, [pythonCode, nonPythonLang]);
 
   return (
     <div className="t-surface px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -54,7 +58,13 @@ export default function AstTypeBar({ pythonCode, selectedRule, onSelectRule }) {
           <span>AST Syntax Mappings:</span>
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
-          {astRules.map((rule, idx) => {
+          {nonPythonLang ? (
+            <span className="text-[11px] font-mono px-2.5 py-0.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-400 inline-flex items-center gap-1.5">
+              <AlertTriangle className="w-3 h-3" />
+              <span>{nonPythonLang} code detected — Python 3 source required</span>
+            </span>
+          ) : (
+            astRules.map((rule, idx) => {
             const isSelected = selectedRule?.py === rule.py;
             return (
               <button
@@ -73,7 +83,8 @@ export default function AstTypeBar({ pythonCode, selectedRule, onSelectRule }) {
                 <span className="font-semibold">{rule.java}</span>
               </button>
             );
-          })}
+          })
+          )}
         </div>
       </div>
 

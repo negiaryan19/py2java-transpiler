@@ -124,9 +124,13 @@ export default function JForgeOrchestrator() {
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [generatedUnitTest, setGeneratedUnitTest] = useState('');
   const [isGeneratingTests, setIsGeneratingTests] = useState(false);
+  const [transpileError, setTranspileError] = useState('');
+  const [testError, setTestError] = useState('');
 
   // API Playground & Webhook State
   const [pgApiKey, setPgApiKey] = useState('');
+  const [activeScenario, setActiveScenario] = useState('valid');
+  const [scenarioHint, setScenarioHint] = useState('Enter APP_API_KEY above to test live 200 OK conversion, or click any scenario preset.');
   const [pgRequestBody, setPgRequestBody] = useState(
     JSON.stringify(
       {
@@ -275,6 +279,8 @@ export default function JForgeOrchestrator() {
     setConversionTitle('Untitled conversion');
     setVerificationReport(null);
     setGeneratedUnitTest('');
+    setTranspileError('');
+    setTestError('');
     setExecutionStdout('');
     setWorkspaceFiles([
       {
@@ -676,13 +682,15 @@ export default function JForgeOrchestrator() {
       latencyMs,
       customSecret: webhookSigningSecret,
     });
-    if (result?.status === 401 || result?.code === 'AUTH_REQUIRED') return null;
+    if (result?.status === 401 || result?.code === 'AUTH_REQUIRED') {
+      return { ok: false, error: result?.error || 'Sign in to dispatch live test webhooks.' };
+    }
     if (result?.entry) {
       setWebhookDeliveries((prev) => [result.entry, ...prev]);
       setSelectedWebhookIndex(0);
-      return result.entry;
+      return { ok: result.ok !== false, error: result.error || null, entry: result.entry };
     }
-    return null;
+    return { ok: false, error: result?.error || 'Webhook dispatch failed.' };
   };
 
   const handleRepairJava = async (
@@ -709,9 +717,14 @@ export default function JForgeOrchestrator() {
           stdin: stdinVal,
           java_version: javaTargetVersion.replace(/[^0-9]/g, '') || '21',
         }),
+        signal: AbortSignal.timeout(28000),
       });
-      const rep = await res.json();
+      const rep = await res.json().catch(() => ({}));
       if (authEpochRef.current !== captureEpoch) return null;
+      if (!res.ok || rep?.ok === false) {
+        showToast(rep?.error || `Repair rejected (HTTP ${res.status})`);
+        return null;
+      }
       if (rep?.repaired && rep.javaCode) {
         applyJavaChangeWithUndo(rep.javaCode);
         if (rep.verification) {
@@ -756,8 +769,26 @@ export default function JForgeOrchestrator() {
         signal: ctrl.signal,
       });
       if (cancelRef.current.cancelled || authEpochRef.current !== captureEpoch) return null;
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (authEpochRef.current !== captureEpoch) return null;
+      if (!res.ok || data?.ok === false) {
+        const errMsg = data?.error || `Verification failed (HTTP ${res.status}).`;
+        const errReport = {
+          ok: false,
+          status: 'error',
+          error: errMsg,
+          summary: errMsg,
+          compilationPassed: false,
+          pythonPassed: false,
+          javaPassed: false,
+          outputMatch: false,
+          passedCases: 0,
+          totalCases: 1,
+        };
+        setVerificationReport(errReport);
+        showToast(errMsg);
+        return errReport;
+      }
       setVerificationReport(data);
       if (data?.status) {
         setHistory((prev) => {
@@ -815,6 +846,7 @@ export default function JForgeOrchestrator() {
     cancelRef.current = { cancelled: false, abortController: null };
     const captureEpoch = authEpochRef.current;
     setIsTranspiling(true);
+    setTranspileError('');
     const startTime = performance.now();
     const targetJava = javaTargetVersion.replace(/[^0-9]/g, '') || '21';
 
@@ -840,6 +872,7 @@ export default function JForgeOrchestrator() {
         applyJavaChangeWithUndo(javaResult);
         setExecutionStdout(computeProgramStdout(pythonCode));
         setVerificationReport(null);
+        setTranspileError('');
         if (actionRes.self_healing) setSelfHealing(actionRes.self_healing);
 
         const elapsedMs = Math.max(10, Math.round(performance.now() - startTime));
@@ -859,12 +892,17 @@ export default function JForgeOrchestrator() {
           await runVerification(pythonCode, javaResult, programStdin);
         }
       } else if (actionRes?.status === 401 || actionRes?.code === 'AUTH_REQUIRED') {
+        setTranspileError(actionRes?.error || 'Sign in to continue conversions.');
         promptSignIn(actionRes?.error || 'Sign in to continue unlimited AI conversions.');
       } else {
-        showToast(actionRes?.error || 'Conversion rejected');
+        const errMsg = actionRes?.error || 'Conversion rejected';
+        setTranspileError(errMsg);
+        showToast(errMsg);
       }
     } catch (err) {
-      showToast(`Error: ${err.message}`);
+      const errMsg = `Error: ${err.message}`;
+      setTranspileError(errMsg);
+      showToast(errMsg);
     } finally {
       setIsTranspiling(false);
     }
@@ -875,6 +913,8 @@ export default function JForgeOrchestrator() {
     setJavaCode('');
     setExecutionStdout('');
     setVerificationReport(null);
+    setTranspileError('');
+    setTestError('');
     showToast('Editors cleared');
   };
 
@@ -891,8 +931,14 @@ export default function JForgeOrchestrator() {
   };
 
   const handleGenerateStandaloneTests = async () => {
-    if (!pythonCode.trim()) return;
+    if (!pythonCode.trim()) {
+      const msg = 'Add Python code in Converter before generating JUnit 5 tests.';
+      setTestError(msg);
+      showToast(msg);
+      return;
+    }
     setIsGeneratingTests(true);
+    setTestError('');
     try {
       const res = await fetch('/api/v1/intelligence', {
         method: 'POST',
@@ -904,9 +950,21 @@ export default function JForgeOrchestrator() {
           verification_report: verificationReport,
           java_version: javaTargetVersion.replace(/[^0-9]/g, '') || '21',
         }),
+        signal: AbortSignal.timeout(25000),
       });
-      const data = await res.json();
-      if (data?.testCode) setGeneratedUnitTest(data.testCode);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok && data?.testCode) {
+        setGeneratedUnitTest(data.testCode);
+        showToast('JUnit 5 suite generated');
+      } else {
+        const msg = data?.error || data?.message || `Test generation failed (HTTP ${res.status}).`;
+        setTestError(msg);
+        showToast(msg);
+      }
+    } catch (err) {
+      const msg = err?.name === 'TimeoutError' ? 'Test generation timed out after 25s.' : 'Failed to reach test generator service.';
+      setTestError(msg);
+      showToast(msg);
     } finally {
       setIsGeneratingTests(false);
     }
@@ -957,12 +1015,58 @@ export default function JForgeOrchestrator() {
   }, [pgApiKey, pgRequestBody]);
 
   const handleLoadScenario = (scenario) => {
+    setActiveScenario(scenario);
     if (scenario === 'valid') {
-      setPgRequestBody(JSON.stringify({ source_language: 'python', target_language: 'java', java_version: '21', python_code: 'print(2 + 2)', webhook_url: webhookEndpointUrl }, null, 2));
+      setPgRequestBody(
+        JSON.stringify(
+          {
+            source_language: 'python',
+            target_language: 'java',
+            java_version: '21',
+            python_code: 'print(2 + 2)',
+            webhook_url: webhookEndpointUrl,
+          },
+          null,
+          2
+        )
+      );
+      setScenarioHint('Loaded valid Python payload. Requires a configured APP_API_KEY for 200 OK.');
     } else if (scenario === 'unauthorized') {
       setPgApiKey('invalid-key');
+      setScenarioHint('Set x-api-key to an invalid value — click Send HTTP Request to verify HTTP 401 Unauthorized.');
     } else if (scenario === 'badrequest') {
       setPgRequestBody(JSON.stringify({ source_language: 'python', target_language: 'java', python_code: '  ' }, null, 2));
+      setScenarioHint('Loaded whitespace-only Python payload — with a valid APP_API_KEY this tests HTTP 400 validation.');
+    } else if (scenario === 'cachehit') {
+      setPgRequestBody(
+        JSON.stringify(
+          {
+            source_language: 'python',
+            target_language: 'java',
+            java_version: '21',
+            bypass_cache: false,
+            python_code: 'def square(x: int) -> int:\n    return x * x\n\nprint(square(9))',
+          },
+          null,
+          2
+        )
+      );
+      setScenarioHint('AST Cache scenario loaded (bypass_cache: false). Send twice with valid APP_API_KEY to observe X-Cache: MISS then HIT.');
+    } else if (scenario === 'selfhealing') {
+      setPgRequestBody(
+        JSON.stringify(
+          {
+            source_language: 'python',
+            target_language: 'java',
+            java_version: '21',
+            bypass_cache: true,
+            python_code: 'def summarize(items: list[int]) -> dict[str, int]:\n    return {"count": len(items), "total": sum(items)}\n\nprint(summarize([2, 4, 6]))',
+          },
+          null,
+          2
+        )
+      );
+      setScenarioHint('Self-Healing scenario loaded (bypass_cache: true). Send with valid APP_API_KEY to inspect X-Self-Healing-Passes headers.');
     }
   };
 
@@ -982,15 +1086,27 @@ export default function JForgeOrchestrator() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': pgApiKey },
         body: pgRequestBody,
+        signal: AbortSignal.timeout(25000),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({ error: 'Non-JSON server response' }));
       setPgResponseLatency(Math.max(5, Math.round(performance.now() - start)));
       setPgStatusBadge({ code: res.status, text: `${res.status}`, color: res.ok ? 'emerald' : 'rose' });
-      setPgResponseHeaders({ 'content-type': 'application/json', 'x-cache': res.headers.get('x-cache') || 'MISS' });
+      const hdrs = {
+        'content-type': 'application/json',
+        'x-cache': res.headers.get('x-cache') || 'MISS',
+      };
+      for (const hName of ['x-self-healing-passes', 'x-self-healing-quality', 'x-ratelimit-remaining', 'retry-after']) {
+        const val = res.headers.get(hName);
+        if (val) hdrs[hName] = val;
+      }
+      setPgResponseHeaders(hdrs);
       setPgResponseBody(JSON.stringify(data, null, 2));
       if (res.ok) {
         void recordWebhookDelivery('code.conversion.completed', 200, parsedBody.python_code || '', data?.data?.java_code || '', 20, data?.webhook_delivery || null);
       }
+    } catch (err) {
+      setPgStatusBadge({ code: 504, text: 'Network / Timeout', color: 'rose' });
+      setPgResponseBody(JSON.stringify({ error: 'Request failed', message: err?.message || 'Unable to reach /api/v1/convert' }, null, 2));
     } finally {
       setIsPgLoading(false);
     }
@@ -1075,6 +1191,7 @@ export default function JForgeOrchestrator() {
                 pythonCode={pythonCode}
                 setPythonCode={(val) => {
                   setPythonCode(val);
+                  if (transpileError) setTranspileError('');
                   if (verificationReport) setVerificationReport(null);
                   if (generatedUnitTest) setGeneratedUnitTest('');
                 }}
@@ -1135,6 +1252,8 @@ export default function JForgeOrchestrator() {
                   showToast('Restored from history');
                 }}
                 onToggleAssistant={() => setActiveView('assistant')}
+                transpileError={transpileError}
+                onNotify={showToast}
               />
             )}
 
@@ -1211,6 +1330,7 @@ export default function JForgeOrchestrator() {
                 generatedUnitTest={generatedUnitTest || (javaCode.trim() ? generateJUnitTestSuite({ javaCode, verificationReport }) : '')}
                 verificationReport={verificationReport}
                 isGenerating={isGeneratingTests}
+                testError={testError}
                 onGenerateTests={handleGenerateStandaloneTests}
                 onDownloadJUnit={() => {
                   const content = generatedUnitTest || generateJUnitTestSuite({ javaCode, verificationReport });
@@ -1270,6 +1390,8 @@ export default function JForgeOrchestrator() {
                   isPgLoading={isPgLoading}
                   onExecuteRequest={handleExecutePlayground}
                   onLoadScenario={handleLoadScenario}
+                  activeScenario={activeScenario}
+                  scenarioHint={scenarioHint}
                   generatedCurl={generatedCurl}
                   copyToClipboard={copyToClipboard}
                   copiedId={copiedId}
@@ -1285,16 +1407,27 @@ export default function JForgeOrchestrator() {
                   selectedWebhookIndex={selectedWebhookIndex}
                   setSelectedWebhookIndex={setSelectedWebhookIndex}
                   onTriggerManualWebhook={async () => {
-                    const entry = await recordWebhookDelivery(webhookEventTopic, 200, pythonCode, javaCode, 25, null);
-                    if (entry) showToast(`Webhook dispatched (HTTP ${entry.statusCode})`);
+                    const res = await recordWebhookDelivery(webhookEventTopic, 200, pythonCode, javaCode, 25, null);
+                    if (res?.ok && res?.entry) {
+                      showToast(`Webhook dispatched (HTTP ${res.entry.statusCode})`);
+                    } else if (res?.error) {
+                      showToast(res.error);
+                    }
+                    return res;
                   }}
                   onClearLogs={() => {
                     setWebhookDeliveries([]);
                     setSelectedWebhookIndex(0);
                   }}
-                  onReplayWebhook={(idx) => {
+                  onReplayWebhook={async (idx) => {
                     const orig = webhookDeliveries[idx];
-                    if (orig) void recordWebhookDelivery(`${orig.eventType}.replay`, 200, pythonCode, javaCode, 20, null);
+                    if (!orig) return;
+                    const res = await recordWebhookDelivery(`${orig.eventType}.replay`, 200, pythonCode, javaCode, 20, null);
+                    if (res?.ok && res?.entry) {
+                      showToast(`Replayed webhook (HTTP ${res.entry.statusCode})`);
+                    } else if (res?.error) {
+                      showToast(res.error);
+                    }
                   }}
                   copyToClipboard={copyToClipboard}
                   copiedId={copiedId}
@@ -1304,10 +1437,12 @@ export default function JForgeOrchestrator() {
 
             {activeView === 'settings' && (
               <SettingsWorkspaceView
+                authUser={authUser}
                 settings={settings}
                 onUpdateSetting={updateSetting}
                 onClearLocalData={handleClearLocalData}
-                onSavedToast={() => showToast('Studio settings saved')}
+                onAccountDeleted={handleLogout}
+                onSavedToast={(msg) => showToast(typeof msg === 'string' ? msg : 'Studio settings saved')}
               />
             )}
           </main>

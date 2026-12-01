@@ -1,5 +1,5 @@
 import { checkDistributedRateLimit, readBoundedJson } from '../../../../../lib/rate-limit.js';
-import { normalizeJavaVersion, MAX_CODE_CHARS } from '../../../../../lib/security.js';
+import { normalizeJavaVersion, validatePythonSource, MAX_CODE_CHARS } from '../../../../../lib/security.js';
 import { deterministicAstFallback } from '../../../../../lib/gemini.js';
 import { analyzeJavaSyntax } from '../../../../../lib/self-healing.js';
 import {
@@ -170,6 +170,17 @@ export async function POST(request) {
         });
       }
       continue;
+    }
+
+    const pyValidation = validatePythonSource(file.content, file.path, MAX_CODE_CHARS);
+    if (!pyValidation.valid) {
+      return Response.json(
+        {
+          ok: false,
+          error: `Validation failed for '${file.path}': ${pyValidation.error}`,
+        },
+        { status: pyValidation.status || 400 }
+      );
     }
 
     const baseClass = toJavaClassName(file.path);

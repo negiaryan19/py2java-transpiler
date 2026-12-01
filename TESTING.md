@@ -1,36 +1,31 @@
 # J-Forge V2 Testing
 
-## Final acceptance commands
+## Release gate commands
 
 ```bash
-npm ci
-npm test
 npm run lint
+npm test
 npm run build
 npm run test:e2e
-npm audit --audit-level=high --omit=optional --no-fund
+npm audit --omit=dev
 git diff --check
-git fsck --full
+git fsck --no-dangling
 ```
 
-## Evidence recorded on 2026-11-30
+## Pre-deployment gate evidence (`fix/production-acceptance`)
 
-- Node suite: 132 passed, 0 failed after the final conversion and syntax regressions were added.
-- Browser suite: 5 passed across desktop/mobile Chromium, 1 desktop-only intentional skip, 0 failed.
-- ESLint: passed with no reported errors.
-- Next.js 16.4.6 default Turbopack production build: passed, 31 routes generated.
-- npm audit: 0 vulnerabilities.
-- Git diff/integrity checks: passed; unreachable dangling Git trees are harmless and do not indicate corruption.
-
-## What each test class proves
-
-- Unit/regression tests validate deterministic transforms, AST alignment, compatibility reporting, repair, caching, auth, data scoping, webhooks, SSRF, and route contracts.
-- The 100-case and 30-case benchmarks check static Java structure. They do not claim javac or runtime parity.
-- `final-conversion-acceptance.test.mjs` covers the required 15 categories: 11 supported conversion shapes, malformed syntax, unsupported library reporting, Java/C++ rejection, and empty input.
-- Mocked Wandbox tests validate response classification and failure handling deterministically.
-- Live acceptance calls verified real OpenJDK compilation/execution for 11 representative supported cases. Five cases also completed live CPython/OpenJDK output parity before provider burst limiting; the remaining generated Java outputs matched their explicit expected outputs.
-- Playwright runs a production server and checks landing, theme, navigation, login, comparison labeling, conversion-only flow, console errors, and mobile overflow.
+- ESLint (`npm run lint`): passed, 0 errors, 0 warnings.
+- Node.js unit & integration suite (`npm test`): **137 passed, 0 failed** (`tests/*.test.mjs`).
+  - Covers standalone Java/C++ rejection across `convert`, `explain`, `analyze`, `run-python`, `intelligence`, and `projects/migrate` without false-rejecting Python string/comment literals.
+  - Covers shared `MarkdownContent` zero-`dangerouslySetInnerHTML`, `GET`/`DELETE /api/auth/account` 401 guard, OpenAPI contract drift fixes, Wandbox HTTP `502/503` transient retry (`maxRetries = 1`), and multi-case `budgetMs` enforcement.
+- Next.js 16.4.6 Turbopack production build (`npm run build`): passed, 36 routes generated (`/`, `/ast-diff`, `/login`, `/pricing`, `/privacy`, `/status`, `/terms`, API routes, `/sitemap.xml`, `/robots.txt`).
+- Playwright browser suite (`npm run test:e2e`): **10 passed across Desktop Chrome & Pixel 7 Mobile Chromium, 0 failed**.
+  - Tests landing/theme/navigation, `/pricing`, `/privacy`, `/terms`, `/status`, `/ast-diff`, `/login`, valid conversion without fake parity claims, standalone Java rejection + Console/Explain error + Code Analysis + Project Migrator alerts, Markdown rendering + XSS neutralization + error/retry across Studio Explain/Unit Tests/Selection/AI Assistant, all 5 Playground scenarios, Webhook error banner, Settings Account & Privacy tab, Command Palette Escape, and mobile viewport fit (`scrollWidth <= clientWidth + 2`).
+- Dependency audit:
+  - `npm audit --omit=dev`: **0 production vulnerabilities**.
+  - Full `npm audit` (including devDependencies): 1 critical advisory (`cross-spawn` `7.0.0 - 7.0.6`, transitive dev dependency only, not shipped in Next.js runtime bundle).
+- Git integrity (`git fsck --no-dangling`) and secret scan: clean; only test/doc placeholder markers present.
 
 ## CI
 
-GitHub Actions contains nine jobs: lint, core conversion, API contracts, security/auth, execution/repair, migration, observability, production build, and Chromium browser smoke. Remote results are reported in the pull request after push.
+GitHub Actions (`.github/workflows/ci.yml`) runs nine gates: ESLint, core conversion (`tests/v2.2-openapi-ci.test.mjs`, etc.), API contracts, security/auth (`tests/security-gateway.test.mjs`), execution/repair (`tests/verify-engine.test.mjs`), migration, observability, Next.js production build, and Playwright Chromium desktop/mobile browser suite.

@@ -7,6 +7,10 @@ import { deliverWithPinnedDns } from '../lib/webhook.js';
 import { GET as healthGet } from '../app/api/v1/health/route.js';
 import { GET as openapiGet } from '../app/api/v1/openapi.json/route.js';
 import { POST as convertPost } from '../app/api/v1/convert/route.js';
+import { POST as analyzePost } from '../app/api/v1/analyze/route.js';
+import { POST as explainPost } from '../app/api/v1/explain/route.js';
+import { POST as runPythonPost } from '../app/api/v1/run-python/route.js';
+import { POST as intelligencePost } from '../app/api/v1/intelligence/route.js';
 import { POST as verifyPost } from '../app/api/v1/webhook-verify/route.js';
 import {
   assertSafeWebhookUrl,
@@ -286,5 +290,60 @@ test('SSRF & DNS Rebinding Guard: deliverWithPinnedDns uses pre-validated IP and
     assert.equal(reqCount, 2);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Language Validation: rejects standalone Java & C++ statements without false-rejecting Python strings/comments', async () => {
+  const nonPythonCases = [
+    ['System.out.println("hi");', 'Java'],
+    ['import java.util.Scanner;', 'Java'],
+    ['package com.demo;\nclass Solution { int add(int a, int b) { return a + b; } }', 'Java'],
+    ['#include <iostream>', 'C++'],
+    ['std::cout << 42 << std::endl;', 'C++'],
+  ];
+
+  for (const [snippet, expectedLang] of nonPythonCases) {
+    const check = validatePythonSource(snippet);
+    assert.equal(check.valid, false, `Expected rejection for ${expectedLang}: ${snippet}`);
+    assert.equal(check.status, 400);
+    assert.equal(check.detectedLanguage, expectedLang);
+  }
+
+  const validPythonCases = [
+    'print("System.out.println(\'hi\');")',
+    's = "#include <stdio.h>"\n# public class FakeClass {\nprint(s)',
+    'def greet(name: str) -> str:\n    return f"std::cout << {name}"\nprint(greet("ada"))',
+  ];
+
+  for (const py of validPythonCases) {
+    const check = validatePythonSource(py);
+    assert.equal(check.valid, true, `False rejection on valid Python: ${py}`);
+    assert.equal(detectNonPythonSource(py), null);
+  }
+
+  process.env.APP_API_KEY = 'test-gateway-key-hardening-at-least-32';
+  const headers = {
+    'content-type': 'application/json',
+    'x-api-key': 'test-gateway-key-hardening-at-least-32',
+    'x-vercel-forwarded-for': '203.0.113.77',
+  };
+
+  const routes = [
+    ['convert', convertPost, { python_code: 'System.out.println("hi");', java_version: '21' }],
+    ['explain', explainPost, { python_code: 'System.out.println("hi");', java_version: '21' }],
+    ['analyze', analyzePost, { python_code: '#include <iostream>\nstd::cout << 1;', skip_registry: true }],
+    ['run-python', runPythonPost, { python_code: 'System.out.println("hi");' }],
+    ['intelligence', intelligencePost, { action: 'find-bugs', python_code: 'System.out.println("hi");', java_version: '21' }],
+  ];
+
+  for (const [label, handler, payload] of routes) {
+    const res = await handler(
+      new Request(`http://localhost:3000/api/v1/${label}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      })
+    );
+    assert.equal(res.status, 400, `${label} must return 400 for non-Python code`);
   }
 });
