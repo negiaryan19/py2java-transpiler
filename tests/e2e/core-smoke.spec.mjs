@@ -83,6 +83,8 @@ test('studio converts valid Python without fabricating sandbox passes', async ({
   await expect(javaEditor).toHaveValue(/public class Solution/, { timeout: 15000 });
   await expect(javaEditor).toHaveValue(/public static int add/, { timeout: 15000 });
   await expect(page.locator('body')).not.toContainText('Output Parity');
+  await page.getByRole('main').getByRole('button', { name: 'Compiler', exact: true }).click();
+  await expect(page.getByRole('main')).toContainText(/AST Self-Healing:/);
 });
 
 test('rejects standalone Java & C++ input across Studio, Analysis, Execution, and Project Migration', async ({ page }) => {
@@ -273,11 +275,17 @@ test('Analysis Quality tab, Playground scenarios, Webhook error, Settings Accoun
     await page.getByRole('button', { name: 'Scenario: 401 Invalid Key' }).click();
     await page.getByRole('button', { name: 'Send HTTP Request' }).click();
     await expect(page.getByRole('main')).toContainText(/401|Unauthorized/i, { timeout: 15000 });
+    await expect(page.getByRole('main')).not.toContainText('x-cache: MISS');
 
     await page.getByRole('button', { name: 'Trigger Webhook Event' }).click();
     await expect(page.getByRole('main').locator('[role="alert"]')).toContainText(/Sign in|webhook|denied|secret|failed/i, { timeout: 15000 });
   } else {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(2);
+    // Verify mobile users can open API Gateway cleanly via Command Palette
+    await page.locator('button[aria-label="Command Palette"]').click();
+    await page.locator('input[placeholder*="Type a command"]').fill('API Gateway');
+    await page.getByRole('button', { name: /Open API Gateway & Webhooks/i }).click();
+    await expect(page.getByRole('main')).toContainText('/api/v1/convert');
   }
 });

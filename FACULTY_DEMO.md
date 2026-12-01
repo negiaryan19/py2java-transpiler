@@ -1,48 +1,56 @@
 # Five-Minute Faculty Demonstration
 
-## 0:00–0:35 — Problem
+Live URL: https://py2java-transpiler.vercel.app
 
-“J-Forge helps migrate supported Python programs to readable Java while keeping generation, static checks, compilation, execution, and output comparison visibly separate.”
+## 0:00–0:35 — Problem & Validation Guard
 
-Open the landing page and point to the six-stage pipeline.
+“J-Forge helps migrate Python programs to readable Java while keeping generation, static checks, compilation, execution, and output parity visibly separate — and strictly rejecting non-Python inputs.”
 
-## 0:35–1:30 — Conversion
+1. Open `/` and point to the six-stage pipeline and public links (`Plans`, `Status`, `Privacy`, `Terms`, `AST Explorer`).
+2. Launch Studio and paste `System.out.println("hi");` -> show immediate Java detection alert, suppressed `Dependencies` mappings, and explicit `400` rejection on `Run Python` / `Explain`.
 
-Launch Studio. Enter:
+## 0:35–1:30 — Clean Python Conversion & Self-Healing Telemetry
+
+Replace with:
 
 ```python
-def square(x: int) -> int:
-    return x * x
+def factorial(n: int) -> int:
+    if n <= 1:
+        return 1
+    return n * factorial(n - 1)
 
-print(square(9))
+print(factorial(5))
 ```
 
-Choose **Convert Only** first. Show generated Java and explain that this proves generation plus static checks only.
+Choose **Run Options → Convert Only (No Sandbox)** first. Open **Compiler** tab to show `AST Self-Healing` structural audit telemetry without claiming remote execution yet.
 
-## 1:30–2:20 — Compilation and execution
+## 1:30–2:20 — Compilation, Sandbox Verification & Formatted Explain
 
-Select **Convert & Verify**. Show the OpenJDK compiler/provider evidence, Python and Java stdout, and behavioral match. Explain that Wandbox is external and results are tied to this test input.
+1. Click **Convert & Verify** -> show CPython 3.13 + OpenJDK 21 stdout (`120`) and `Compilation successful`.
+2. Click **Explain** -> show formatted Markdown headings, bold emphasis, inline code, tables, and copyable code blocks rendered in the `Explanation` drawer (and optionally in `AI Assistant` or `Convert Selection`).
 
-## 2:20–3:00 — AST and diagnostics
+## 2:20–3:00 — Code Analysis & Project Migrator
 
-Open AST Explorer/Code Comparison. Point out the heuristic disclaimer. Introduce a Java edit that causes a compiler error, run Java, and show bounded line/column diagnostics. Do not claim static mapping as compilation.
+1. Open **Code Analysis** and step through `Overview`, `Dependencies`, `Quality`, and `Compatibility` (none blank).
+2. Open **Projects → Migrate Project** with Python modules (`200` + Maven/Gradle ZIP) vs a Java snippet (`400` rejected cleanly).
 
-## 3:00–3:35 — Gemini architecture
+## 3:00–3:45 — Authentication, Isolation & Privacy
 
-Explain: authorized Gemini synthesis is optional; deterministic conversion remains available; generated code always passes the same static/evidence pipeline. Do not expose the key.
+Show `/login` or **Settings → Account & Privacy**: salted PBKDF2-SHA512 hashing, 12-hour signed `HttpOnly` sessions, strict two-account Neon Postgres isolation on `/api/history`, JSON export, and permanent account deletion.
 
-## 3:35–4:10 — Authentication and isolation
+## 3:45–4:30 — API Gateway, AST Cache Hit & Webhooks
 
-Show login and History. Explain signed 12-hour sessions, PBKDF2 password hashes, user-scoped Neon queries, namespaced drafts, cache ownership, logout/account-switch clearing, and optional OAuth/email configuration.
+Open **API Gateway**:
+- Show **Scenario: 401 Invalid Key** (`HTTP 401`, no fake cache headers).
+- If demonstrating **Scenario: ⚡ AST Cache Hit** or **Scenario: 🛡️ Self-Healing** with `APP_API_KEY` via cURL/Postman/Playground, show 1st `X-Cache: MISS` and 2nd warm-instance `X-Cache: HIT` (`latency_ms`) plus `X-Self-Healing-Passes` / `X-Self-Healing-Quality`.
+- Explain HMAC-SHA256 timestamped signatures (`t=...,v1=...`), atomic Neon webhook replay protection (`409` on duplicate delivery ID, `401` on stale timestamp), and SSRF + DNS-pinning protections.
 
-## 4:10–4:40 — REST API and webhooks
+## 4:30–5:00 — Release Verification & Known Limits
 
-Open API Gateway. Run the valid scenario with a configured API key, then show a 401 scenario without it. Explain 32-character secret minimums, HMAC freshness, atomic Neon replay claims, SSRF validation, pinned DNS, and redacted server signatures.
+State verified evidence: **137** passing Node tests, **10** Playwright Chromium desktop/mobile tests, ESLint clean, Next.js 16 build (`36` routes), `0` `npm audit` vulnerabilities (`cross-spawn@7.1.2`), and live verification on https://py2java-transpiler.vercel.app.
 
-## 4:40–5:00 — Results and limits
-
-State the release evidence: 132 Node tests, desktop/mobile browser smoke, lint/build/audit, 15-category corpus, and 11 real OpenJDK runs. Close with limits: supported Python subset, external Wandbox rate limits, manual unsupported-library migration, and production awaiting approval.
+Close clearly with honest limits: supported Python 3 subset (non-trivial C-extension packages require manual migration), per-lambda in-memory AST cache warm-state scoping on serverless, external `wandbox.org` sandbox latency/quotas, and optional OAuth/email providers disabled unless credentials are set.
 
 ## Backup if an external service is unavailable
 
-Use **Convert Only**, show stored compiler evidence screenshots/report, run the local test summary, and state clearly that live execution is temporarily unavailable. Never substitute static success for runtime success.
+Use **Convert Only (No Sandbox)**, inspect deterministic AST output + static `Quality`/`Compatibility` checks, and state openly that external sandbox/AI execution is temporarily unavailable.

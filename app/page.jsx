@@ -992,13 +992,18 @@ export default function JForgeOrchestrator() {
 
   const commands = useMemo(
     () => [
-      { id: 'dashboard', category: 'View', label: 'Open Dashboard', run: () => setActiveView('dashboard') },
+      { id: 'dashboard', category: 'View', label: 'Open Overview Dashboard', run: () => setActiveView('dashboard') },
       { id: 'studio', category: 'View', label: 'Open Conversion Studio', run: () => setActiveView('studio') },
       { id: 'convert-verify', category: 'Run', label: 'Convert & Verify Code', shortcut: '⌘↵', disabled: !pythonCode.trim(), run: () => handleTranspile({ verify: true }) },
+      { id: 'files', category: 'View', label: 'Open Projects & Batch Migrator', run: () => setActiveView('files') },
       { id: 'verification', category: 'View', label: 'Open Verification Studio', run: () => setActiveView('verification') },
-      { id: 'assistant', category: 'AI', label: 'Open AI Assistant', run: () => setActiveView('assistant') },
+      { id: 'tests', category: 'View', label: 'Open JUnit 5 Unit Tests', run: () => setActiveView('tests') },
+      { id: 'comparison', category: 'View', label: 'Open AST Explorer', run: () => setActiveView('comparison') },
       { id: 'analysis', category: 'View', label: 'Open Code Analysis', run: () => setActiveView('analysis') },
-      { id: 'history', category: 'View', label: 'Open Projects & History', run: () => setActiveView('history') },
+      { id: 'history', category: 'View', label: 'Open Conversion History', run: () => setActiveView('history') },
+      { id: 'assistant', category: 'AI', label: 'Open AI Assistant', run: () => setActiveView('assistant') },
+      { id: 'learning', category: 'AI', label: 'Open Learning Studio', run: () => setActiveView('learning') },
+      { id: 'playground', category: 'Developer', label: 'Open API Gateway & Webhooks', run: () => setActiveView('playground') },
       { id: 'new-conv', category: 'File', label: 'New Blank Conversion', run: handleCreateWorkspaceFile },
       { id: 'toggle-theme', category: 'Theme', label: settings.theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode', run: () => updateSetting('theme', settings.theme === 'dark' ? 'light' : 'dark') },
       { id: 'settings', category: 'View', label: 'Open Settings', run: () => setActiveView('settings') },
@@ -1092,10 +1097,19 @@ export default function JForgeOrchestrator() {
       setPgResponseLatency(Math.max(5, Math.round(performance.now() - start)));
       setPgStatusBadge({ code: res.status, text: `${res.status}`, color: res.ok ? 'emerald' : 'rose' });
       const hdrs = {
-        'content-type': 'application/json',
-        'x-cache': res.headers.get('x-cache') || 'MISS',
+        'content-type': res.headers.get('content-type') || 'application/json',
       };
-      for (const hName of ['x-self-healing-passes', 'x-self-healing-quality', 'x-ratelimit-remaining', 'retry-after']) {
+      for (const hName of [
+        'x-cache',
+        'x-cache-hits',
+        'x-cache-key',
+        'x-execution-time-ms',
+        'x-self-healing-passes',
+        'x-self-healing-repaired',
+        'x-self-healing-quality',
+        'x-ratelimit-remaining',
+        'retry-after',
+      ]) {
         const val = res.headers.get(hName);
         if (val) hdrs[hName] = val;
       }
@@ -1421,13 +1435,14 @@ export default function JForgeOrchestrator() {
                   }}
                   onReplayWebhook={async (idx) => {
                     const orig = webhookDeliveries[idx];
-                    if (!orig) return;
+                    if (!orig) return { ok: false, error: 'Webhook delivery entry not found.' };
                     const res = await recordWebhookDelivery(`${orig.eventType}.replay`, 200, pythonCode, javaCode, 20, null);
                     if (res?.ok && res?.entry) {
                       showToast(`Replayed webhook (HTTP ${res.entry.statusCode})`);
                     } else if (res?.error) {
                       showToast(res.error);
                     }
+                    return res;
                   }}
                   copyToClipboard={copyToClipboard}
                   copiedId={copiedId}

@@ -51,6 +51,22 @@ export default function WebhookInspector({
     }
   };
 
+  const handleReplay = async (idx) => {
+    if (isTriggering) return;
+    setIsTriggering(true);
+    setDispatchError('');
+    try {
+      const result = await onReplayWebhook?.(idx);
+      if (result && result.ok === false) {
+        setDispatchError(result.error || 'Webhook replay rejected.');
+      }
+    } catch (err) {
+      setDispatchError(err?.message || 'Webhook replay failed.');
+    } finally {
+      setIsTriggering(false);
+    }
+  };
+
   const handleVerify = async (tamper = false) => {
     if (!selectedWebhook) return;
     setIsVerifying(true);
@@ -253,9 +269,10 @@ export default function WebhookInspector({
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            onReplayWebhook(idx);
+                            void handleReplay(idx);
                           }}
-                          className="t-btn-secondary px-2 py-0.5 text-[10px] flex items-center gap-1 ml-auto cursor-pointer"
+                          disabled={isTriggering}
+                          className="t-btn-secondary px-2 py-0.5 text-[10px] flex items-center gap-1 ml-auto cursor-pointer disabled:opacity-50"
                         >
                           <RefreshCw className="w-2.5 h-2.5" />
                           <span>Replay</span>

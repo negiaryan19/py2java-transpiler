@@ -1852,6 +1852,25 @@ export default function TranspilerStudio({
                   </button>
                 </div>
 
+                {selfHealing?.performed && (
+                  <div className="p-2.5 rounded t-surface space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <strong>AST Self-Healing:</strong>{' '}
+                        {selfHealing.repaired
+                          ? `Repaired in ${selfHealing.passes || 1} pass(es)`
+                          : 'Clean AST (0 repairs needed)'}
+                      </span>
+                      <span className="opacity-75">
+                        Structural Score: {selfHealing.diagnostics?.quality_score ?? 100}%
+                      </span>
+                    </div>
+                    {Array.isArray(selfHealing.corrections_applied) && selfHealing.corrections_applied.length > 0 && (
+                      <div className="opacity-80">{selfHealing.corrections_applied.join(' · ')}</div>
+                    )}
+                  </div>
+                )}
+
                 {(verificationReport?.java?.compilerError || javaRunResult?.compilerError) && (
                   <pre className="p-2.5 rounded border border-rose-500/30 bg-rose-500/5 text-rose-400 whitespace-pre-wrap">
                     {verificationReport?.java?.compilerError || javaRunResult?.compilerError}
